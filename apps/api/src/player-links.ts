@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import { ApiError } from './booking.ts';
 import { audit, transaction } from './database.ts';
+import { passExists, trainingYear } from './training-hours.ts';
 import { object, requiredText } from './input.ts';
 
 // Use only this display value in staff responses. A short ID has no visible suffix.
@@ -34,11 +35,13 @@ export function selectedPlayer(db: DatabaseSync, parent: string, requested: unkn
   return String(unassigned?.id ?? '');
 }
 
-export function searchPlayers(db: DatabaseSync, query: unknown) {
+export function searchPlayers(db: DatabaseSync, query: unknown, now: Date) {
   const term = requiredText(query, 50);
-  return db.prepare(`SELECT c.player_id AS id,c.name,c.jersey_number AS jerseyNumber FROM children c
+  return db.prepare(`SELECT c.player_id AS id,c.name,c.jersey_number AS jerseyNumber,
+    ${passExists('c.player_id', '?')} AS hasPass FROM children c
     JOIN registrations r USING(player_id) WHERE r.status='APPROVED' AND (instr(c.name,?) OR c.jersey_number=? OR c.player_id=?)
-    ORDER BY c.name,c.player_id LIMIT 25`).all(term, term, term);
+    ORDER BY c.name,c.player_id LIMIT 25`).all(trainingYear(now), term, term, term)
+    .map(({ hasPass, ...player }) => hasPass ? { ...player, annual: true } : player);
 }
 export function applyForPlayer(db: DatabaseSync, parent: string, player: string, now: string) {
   return transaction(db, () => {
@@ -75,7 +78,7 @@ export function registerLinkAdmin(routes: FastifyInstance, db: DatabaseSync, act
       AND (instr(d.nickname,?) OR instr(pc.name,?) OR a.user_id=? OR (length(a.open_id)>4 AND substr(a.open_id,-4)=?))
       ORDER BY parentName,a.user_id LIMIT 25`).all(appId,term,term,term,term);
   });
-  routes.get('/player-search', async request => searchPlayers(db, object(request.query).q));
+  routes.get('/player-search', async request => searchPlayers(db, object(request.query).q, clock()));
   routes.post('/player-links', async (request, reply) => {
     const body = object(request.body);
     const byAccount = body.parentId !== undefined;

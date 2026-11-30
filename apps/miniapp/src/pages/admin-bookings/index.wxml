@@ -1,3 +1,4 @@
+<wxs src="../../lib/hours.wxs" module="hr" />
 <import src="../../calendar/week.wxml" />
 <view wx:if="{{authorized}}" class="page-shell">
   <view class="{{!adding && !loading && !loadError ? 'screen-heading' : ''}}">
@@ -14,21 +15,9 @@
   </picker>
 
   <block wx:if="{{adding}}">
-    <view class="section-actions review-tabs">
-      <button size="mini" class="button {{type === 'GROUP' ? '' : 'quiet'}}" data-type="GROUP" bindtap="changeType" aria-pressed="{{type === 'GROUP'}}" hover-class="press">团课</button>
-      <button size="mini" class="button {{type === 'PRIVATE' ? '' : 'quiet'}}" data-type="PRIVATE" bindtap="changeType" aria-pressed="{{type === 'PRIVATE'}}" hover-class="press">私教</button>
-    </view>
     <button size="mini" class="family-choice" bindtap="chooseFamily" disabled="{{busy}}" hover-class="press">
       <text class="muted">队员账户</text><text class="family-choice-name">{{family ? family.label : '搜索并选择队员'}}</text><view class="chevron"></view>
     </button>
-    <label wx:if="{{type === 'PRIVATE'}}" class="form-field">训练场地<input class="field" maxlength="100" value="{{staffVenue}}" bindinput="inputVenue" placeholder="例如 3 号道"/></label>
-    <picker wx:if="{{type === 'PRIVATE'}}" class="filter-row" range="{{privateTypes}}" range-key="name"
-      value="{{privateTypeIndex}}" bindchange="changePrivateType" disabled="{{busy}}">
-      <view class="picker"><text class="picker-label">私教课程</text><text class="picker-value">{{privateTypes[privateTypeIndex].name}}</text><view wx:if="{{!busy}}" class="chevron" aria-hidden="true"></view></view>
-    </picker>
-    <picker wx:if="{{type === 'PRIVATE' && coaches.length}}" class="filter-row" range="{{coaches}}" range-key="name" value="{{coachIndex}}" bindchange="changeCoach" disabled="{{busy}}">
-      <view class="picker"><text class="picker-label">教练</text><text class="picker-value">{{coaches[coachIndex].name}}</text><view wx:if="{{!busy}}" class="chevron" aria-hidden="true"></view></view>
-    </picker>
     <view wx:if="{{choicesLoading}}" class="message">正在查询可约课程…</view>
     <view wx:elif="{{choicesError}}" class="message">
       <view>{{choicesError}}</view><button class="button quiet" bindtap="refreshChoices" hover-class="press">重新查询</button>
@@ -36,14 +25,11 @@
     <picker wx:elif="{{type === 'GROUP' && classes.length}}" class="filter-row" range="{{classes}}" range-key="label" value="{{optionIndex}}" bindchange="changeOption" disabled="{{busy}}">
       <view class="picker"><text class="picker-label">团课</text><text class="picker-value">{{classes[optionIndex].label}}</text><view wx:if="{{!busy}}" class="chevron" aria-hidden="true"></view></view>
     </picker>
-    <picker wx:elif="{{type === 'PRIVATE' && slots.length}}" class="filter-row" range="{{slots}}" range-key="label" value="{{optionIndex}}" bindchange="changeOption" disabled="{{busy}}">
-      <view class="picker"><text class="picker-label">时段</text><text class="picker-value">{{slots[optionIndex].label}}</text><view wx:if="{{!busy}}" class="chevron" aria-hidden="true"></view></view>
-    </picker>
     <view wx:else class="message">没有可约课程或时段，试试其他日期。</view>
     <view wx:if="{{saveError}}" class="form-error">{{saveError}}</view>
     <view class="section-actions form-actions">
       <button class="button quiet" bindtap="closeForm" disabled="{{busy}}" hover-class="press">返回</button>
-      <button class="button" bindtap="book" loading="{{busy}}" disabled="{{busy || choicesLoading || !family || !(classes.length || slots.length)}}" hover-class="press">确认代约</button>
+      <button class="button" bindtap="book" loading="{{busy}}" disabled="{{busy || choicesLoading || !family || !classes.length}}" hover-class="press">确认代约</button>
     </view>
   </block>
 
@@ -57,9 +43,9 @@
     <block wx:for="{{bookings}}" wx:key="id">
       <view wx:if="{{item.dayHeading}}" id="agenda-{{item.day}}" class="section-title">{{item.dayHeading}}</view>
       <view class="list-row">
-        <view class="row-line"><text class="row-name">{{item.childName}} · {{item.title}}</text><text class="booking-status">{{item.statusLabel}}</text></view>
-        <view>{{item.type === 'GROUP' ? '团课' : '私教'}} · {{item.hours}} · {{item.coachLabel}}</view>
-        <view class="muted">{{item.venue}} · {{item.points}} 积分</view>
+        <view class="row-line"><text class="row-name">{{item.childName}}<image wx:if="{{item.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团课年卡" /> · {{item.title}}</text><text class="booking-status">{{item.statusLabel}}</text></view>
+        <view>{{hr.source(item.classKind || item.source)}} · {{item.hours}} · {{item.coachLabel}}</view>
+        <view class="muted">{{item.venue}} · {{hr.h(item.points)}} 小时</view>
         <view class="muted">{{item.staffCreated ? '管理员代约' : '家长预约'}}{{item.staffCancelled ? ' · 管理员取消' : ''}}</view>
         <label wx:if="{{item.canApprove && item.type === 'PRIVATE'}}" class="form-field">训练场地<input class="field" maxlength="100" placeholder="例如 3 号道" data-id="{{item.id}}" value="{{venues[item.id]}}" bindinput="inputVenue" disabled="{{busy}}"/></label>
         <view wx:if="{{item.status === 'PENDING'}}" class="section-actions item-actions">
@@ -68,7 +54,7 @@
         </view>
         <button wx:if="{{item.canCancel}}" class="button quiet row-action" data-id="{{item.id}}" data-action="cancel" bindtap="decide" disabled="{{busy}}" hover-class="press">取消预约</button>
         <view wx:if="{{item.status === 'CONFIRMED' && !item.canCancel}}" class="muted">已过取消截止时间</view>
-        <view wx:if="{{item.status === 'CANCELLED' && item.refundPoints > 0}}" class="muted">已退回 {{item.refundPoints}} 积分</view>
+        <view wx:if="{{item.status === 'CANCELLED' && item.refundPoints > 0}}" class="muted">已退回 {{hr.h(item.refundPoints)}} 小时</view>
       </view>
     </block>
   </block>

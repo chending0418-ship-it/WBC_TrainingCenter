@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { hoursPage,summaries,settleDue,trainingYear } from './training-hours.ts';
 import Fastify from 'fastify';
 import type { FastifyRequest } from 'fastify';
 import { ApiError, bookingService } from './booking.ts';
@@ -17,7 +18,7 @@ import { transaction } from './database.ts';
 import { roleSessions } from './role-session.ts';
 import { staffSchedule } from './staff-schedule.ts';
 import { registerStaffRoutes } from './staff.ts';
-import { addDays, venueDate } from './time.ts';
+import { venueDate } from './time.ts';
 import { registerWebAdmin, webAdminUrl } from './web-admin.ts';
 import { wechatAuth } from './wechat-auth.ts';
 import type { WechatLoginConfig } from './wechat-login.ts';
@@ -31,7 +32,7 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
     rewriteUrl: request => webAdminUrl(request.url ?? '/')
   });
   const service = bookingService(db, clock);
-  const scheduling = staffSchedule(db, clock);
+  const scheduling = staffSchedule(db, clock,service.releaseForClosure);
   if (demo && wechat) throw new Error('Demo sessions and WeChat login require separate environments.');
   const auth = wechat && wechatAuth(db, clock, wechat);
   const parents = roleSessions('PARENT', clock, '请重新登录家长端');
@@ -40,8 +41,9 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
   if (demo) seedDemo(db, initialTime);
   scheduling.roll(initialTime);
 
-  app.addHook('preHandler', async () => {
+  app.addHook('preHandler', async request => {
     const now = clock();
+    if(request.url.startsWith('/api/'))settleDue(db,now.toISOString());
     const today = venueDate(now);
     if (seededDate !== today) {
       if (demo) seedDemo(db, now);
@@ -49,6 +51,9 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
       seededDate = today;
     }
   });
+  const sweep=setInterval(()=>{try{settleDue(db,clock().toISOString());}catch(error){app.log.error(error);}},30000);
+  sweep.unref();
+  app.addHook('onClose',async()=>{clearInterval(sweep);});
   let stopNotifications: (() => Promise<void>) | undefined;
   if (auth && wechat) {
     registerSubscriptions(app, db, clock, wechat.appId, subscriptions?.templates ?? {}, auth.authorize);
@@ -104,9 +109,15 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
 
   app.get('/api/me/players', async request => {
     const parent = user(request);
-    return { players: familyPlayers(db, parent), defaultId: selectedPlayer(db, parent, undefined) };
+    const rawYear=object(request.query).year;
+    const year=rawYear===undefined?trainingYear(clock()):integer(Number(rawYear),2000,2100);
+    const players=familyPlayers(db,parent);
+    const approved=players.filter(p=>p.status==='APPROVED').map(p=>String(p.id));
+    const accounts=summaries(db,approved,year,clock().toISOString());
+    return {players:players.map(p=>({...p,annual:accounts.get(String(p.id))?.annual??false,...(rawYear===undefined?{}:{hours:accounts.get(String(p.id))})})),
+      defaultId:selectedPlayer(db,parent,undefined)};
   });
-  app.get('/api/me/player-search', async request => { user(request); return searchPlayers(db,object(request.query).q); });
+  app.get('/api/me/player-search', async request => { user(request); return searchPlayers(db,object(request.query).q,clock()); });
   app.post('/api/me/player-links', async (request,reply) => {
     applyForPlayer(db,user(request),requiredText(object(request.body).playerId),clock().toISOString());
     return reply.code(204).send();
@@ -120,26 +131,11 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
     return transaction(db, () => markAnnouncement(db,parent,integer(Number(object(request.params).id),1,Number.MAX_SAFE_INTEGER),
       integer(object(request.body).revision,1,Number.MAX_SAFE_INTEGER)));
   });
-  app.get('/api/public/private-coaches', async () => {
-    const { today,lastDate,coaches } = service.scheduleContext();
-    return { today,lastDate,coaches: coaches.map(({id,name}) => ({id,name})) };
-  });
-  app.get('/api/public/coaches/:id/slots', async request =>
-    service.privateBoard(requiredText(object(request.params).id),dateInput(object(request.query).date),1));
+  app.get('/api/public/coaches',async()=>service.activeCoaches().map(({id,name,introduction})=>({id,name,introduction})));
   app.get('/api/public/schedule', async () => service.publicSchedule());
   app.get('/api/schedule', async request => {
     const id = player(request), query = object(request.query);
     return query.week ? service.weekSchedule(id,dateInput(query.week)) : service.schedule(id,query.view === 'week');
-  });
-  app.get('/api/me/private-coaches', async request => { user(request); return service.activeCoaches(); });
-  app.get('/api/coaches/:id/slots', async request => {
-    const parent = user(request);
-    const query = object(request.query);
-    const start = dateInput(query.date);
-    const coach = requiredText(object(request.params).id);
-    const days = query.days === undefined ? 1 : integer(Number(requiredText(query.days, 1)), 1, 7, '请选择 1 至 7 天的时段');
-    if (query.view === 'board') return service.privateBoard(coach,start,days,parent);
-    return Array.from({ length: days }, (_, offset) => service.listSlots(coach, addDays(start, offset))).flat();
   });
   app.get('/api/me/child', async request => ({ child: service.child(player(request)) }));
   app.put('/api/me/child', async request => submitRegistration(db, user(request), request.body, clock(), true, { playerId: request.headers['x-player-id'] }).child);
@@ -161,7 +157,7 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
     return reply.code(204).send();
   });
   app.get('/api/me/wallets', async request => service.wallets(user(request)));
-  app.get('/api/me/account', async request => service.account(player(request),ledgerWindow(object(request.query))));
+  app.get('/api/me/account', async request => hoursPage(db,player(request),integer(Number(object(request.query).year??trainingYear(clock())),2000,2100),clock().toISOString(),ledgerWindow(object(request.query)).before));
   app.get('/api/me/bookings', async request => {
     const { view,period,after } = object(request.query);
     const family = view === 'family';

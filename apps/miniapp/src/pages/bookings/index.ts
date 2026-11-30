@@ -13,7 +13,7 @@ function visibleRow(booking: FamilyBooking): Row {
   const future = booking.startsAt > new Date().toISOString();
   return { ...booking,coachLabel: coachLabel(booking.coachName),hours: datetime(booking.startsAt) + '–' + time(booking.endsAt),
     label: booking.status === 'CANCELLED' ? '已取消' : booking.status === 'REJECTED' ? '未获确认' :
-      booking.status === 'PENDING' ? (future ? '待确认' : '已过期') : (future ? '已确认' : '已开课') };
+      booking.status === 'PENDING' ? (future ? '待确认' : '已过期') : (future ? '已确认' : booking.endsAt<=new Date().toISOString()?'已结算':'上课中') };
 }
 
 Page({

@@ -1,6 +1,6 @@
 import { coachLabel } from '../../lib/coach-avatar';
-import { allowPage, readVersion, hasFreshRead, invalidateRead } from '../../lib/session';
-import type { Booking, BookingQuote, BookingSelection, Coach, CourseType, ManagedBooking, ManagedClass, PrivateSlot } from '../../../../../packages/shared/contracts.js';
+import { allowPage, readVersion, hasFreshRead } from '../../lib/session';
+import type { Booking, BookingQuote, BookingSelection, Coach, ManagedBooking, ManagedClass } from '../../../../../packages/shared/contracts.js';
 import { errorMessage } from '../../lib/client';
 import { cancellationRefundText, dateLabel, localTimestamp, datetime, time, timeRange } from '../../lib/display';
 import { confirmAction, hasPendingStaffWrite, staffApi, staffContext, staffWrite } from '../../lib/staff';
@@ -10,7 +10,6 @@ import { goToAgendaDay, weekDates } from '../../lib/week-agenda';
 type ListRow = ManagedBooking & { coachLabel: string; hours: string; statusLabel: string; dayHeading: string; day: string };
 const statusLabels = { PENDING: '待确认', CONFIRMED: '已确认', REJECTED: '已拒绝', CANCELLED: '已取消' };
 type ClassOption = ManagedClass & { label: string };
-type SlotOption = PrivateSlot & { label: string };
 const defaultPrivateType = { id: '', name: '按教练设置' };
 let bookingRequest = 0;
 let choicesRequest = 0;
@@ -26,7 +25,7 @@ Page({
     adding: false, type: 'GROUP' as BookingSelection['type'],
     coachIndex: 0, optionIndex: 0, choicesLoading: false, choicesError: '',
     privateTypeIndex: 0, privateTypes: [defaultPrivateType],
-    classes: [] as ClassOption[], slots: [] as SlotOption[]
+    classes: [] as ClassOption[]
   },
   onLoad(options: Record<string, string | undefined>) {
     if (options.pending === '1') this.setData({ pendingOnly: true });
@@ -37,8 +36,7 @@ Page({
     this.setData({ authorized });
     if (authorized && firstShow) void this.load();
     else if (authorized && !this.data.adding && this.data.weekStart) {
-      invalidateRead('/api/admin' + this.listPath());
-      void this.refresh();
+      if(this.listVersion!==readVersion('/api/admin'+this.listPath()))void this.refresh();
     }
   },
   async load() {
@@ -129,12 +127,6 @@ Page({
     this.setData({ adding: false, saveError: '' });
     if (!this.listVersion || this.listVersion !== readVersion('/api/admin' + this.listPath())) void this.refresh();
   },
-  changeType(event: WechatMiniprogram.TouchEvent) {
-    const type = event.currentTarget.dataset.type as BookingSelection['type'];
-    if (this.data.busy || type === this.data.type) return;
-    this.setData({ type, saveError: '' });
-    void this.refreshChoices();
-  },
   chooseFamily() {
     if (this.data.busy) return;
     wx.navigateTo({
@@ -142,43 +134,22 @@ Page({
       events: { familySelected: (family: { id: string; label: string }) => this.setData({ family, saveError: '' }) }
     });
   },
-  changeCoach(event: WechatMiniprogram.PickerChange) {
-    if (this.data.coachIndex === Number(event.detail.value)) return;
-    this.setData({ coachIndex: Number(event.detail.value), saveError: '' });
-    void this.refreshChoices();
-  },
   changeOption(event: WechatMiniprogram.PickerChange) {
     this.setData({ optionIndex: Number(event.detail.value), saveError: '' });
   },
-  changePrivateType(event: WechatMiniprogram.PickerChange) {
-    this.setData({ privateTypeIndex: Number(event.detail.value), saveError: '' });
-  },
   async refreshChoices() {
     const request = ++choicesRequest;
-    const { date, type, coaches, coachIndex } = this.data;
-    this.setData({ choicesLoading: true, choicesError: '', optionIndex: 0, classes: [], slots: [] });
+    const {date}=this.data;
+    this.setData({ choicesLoading: true, choicesError: '', optionIndex: 0, classes: [] });
     try {
-      if (type === 'GROUP') {
+      {
         const rows = await staffApi<ManagedClass[]>('/classes?date=' + date);
         const now = new Date().toISOString();
         if (request !== choicesRequest) return;
         this.setData({ classes: rows.filter(row =>
           row.bookable && row.startsAt > now && row.bookedCount < row.capacity).map(row => ({
-            ...row, label: time(row.startsAt) + ' · ' + row.title + ' · ' + row.points + ' 积分'
+            ...row, label: time(row.startsAt) + ' · ' + row.title + ' · ' + Number((row.points/60).toFixed(2)) + ' 小时'
           })) });
-      } else {
-        const coach = coaches[coachIndex];
-        if (!coach) return;
-        const [rows, types] = await Promise.all([
-          staffApi<PrivateSlot[]>('/coaches/' + coach.id + '/slots?date=' + date),
-          staffApi<CourseType[]>('/course-types')
-        ]);
-        if (request !== choicesRequest) return;
-        const selected = this.data.privateTypes[this.data.privateTypeIndex]?.id;
-        const privateTypes = [defaultPrivateType, ...types.filter(type => type.maxStudents === 1)];
-        this.setData({ privateTypes, privateTypeIndex: Math.max(0, privateTypes.findIndex(type => type.id === selected)), slots: rows.map(row => ({
-          ...row, label: timeRange(row.startsAt, row.endsAt) + ' · ' + row.points + ' 积分'
-        })) });
       }
     } catch (error) {
       if (request === choicesRequest) this.setData({ choicesError: errorMessage(error) });
@@ -187,31 +158,18 @@ Page({
     }
   },
   async book() {
-    const { type, coachIndex, optionIndex, family: user, coaches, classes, slots } = this.data;
-    if (this.data.busy || !user) return;
-    const course = classes[optionIndex];
-    const slot = slots[optionIndex];
-    const coach = coaches[coachIndex];
-    let selection: BookingSelection;
-    if (type === 'GROUP' && course) selection = { type, classSessionId: course.id };
-    else if (type === 'PRIVATE' && slot && coach) {
-      const courseTypeId = this.data.privateTypes[this.data.privateTypeIndex]?.id;
-      selection = {
-        type, coachId: coach.id, startsAt: slot.startsAt, endsAt: slot.endsAt, ...(courseTypeId ? { courseTypeId } : {})
-      };
-    }
-    else return;
-
+    const {optionIndex,family:user,classes}=this.data;
+    const course=classes[optionIndex];
+    if(this.data.busy||!user||!course)return;
+    const selection={type:'GROUP',classSessionId:course.id};
     this.setData({ busy: true, saveError: '' });
     try {
-      const venue = this.data.staffVenue.trim();
-      if (type === 'PRIVATE' && !venue) { this.setData({saveError:'请填写训练场地'}); return; }
-      const data = { ...selection, userId: user.id, ...(type === 'PRIVATE' ? {venue} : {}) };
+      const data={...selection,userId:user.id};
       let revision: string | undefined;
       if (!hasPendingStaffWrite('/bookings', data)) {
         const quote = await staffApi<BookingQuote>('/bookings/quote', 'POST', data);
         const detail = user.label + '\n' + quote.title + ' · ' + datetime(quote.startsAt) +
-          (type === 'PRIVATE' ? '\n训练场地：' + venue : '') + '\n扣除 ' + quote.points + ' 积分\n取消须至少提前 6 小时。' + cancellationRefundText(quote.refundPoints);
+          '\n'+(quote.source==='PASS'?quote.hourYear+' 大团课年卡覆盖本节课':(quote.source==='SMALL'?'小班课':'大团课')+'占用 '+Number((quote.points/60).toFixed(2))+' 小时')+'\n取消须至少提前 6 小时。' + (quote.source === 'PASS' ? '' : cancellationRefundText(quote.refundPoints));
         if (!await confirmAction('确认代约', detail, '确认代约')) return;
         revision = quote.revision;
       }
@@ -242,8 +200,8 @@ Page({
     const title = approving ? '确认预约' : rejecting ? '拒绝申请' : '取消预约';
     this.setData({ busy: true, saveError: '' });
     try {
-      const detail = booking.childName + ' · ' + booking.title + '\n' + (approving ? '确认后扣除 ' + booking.points + ' 积分。' :
-        rejecting ? '释放名额和预留积分，不扣分。' : cancellationRefundText(booking.refundPoints));
+      const detail = booking.childName + ' · ' + booking.title + '\n' + (approving ? '确认后继续占用，课程结束结算。' :
+        rejecting ? '释放名额和占用课时。' : cancellationRefundText(booking.refundPoints));
       if (!await confirmAction(title + '？', detail + (venue ? '\n训练场地：' + venue : ''), title)) return;
       const path = '/bookings/' + booking.id;
       if (approving || rejecting) await staffApi(path + (approving ? '/approve' : '/reject'), 'POST', venue ? {venue} : {});

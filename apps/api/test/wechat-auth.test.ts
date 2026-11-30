@@ -87,11 +87,11 @@ test('wechat login uses server config, binds existing identities and issues role
   assert.notEqual(registration.userId, first.accountId);
   assert.equal((await app.inject({
     method: 'POST', url: '/api/admin/accounts/' + registration.userId + '/ledger', headers: headers(admin.token),
-    payload: { points: 30, reason: '线下充值', reference: 'dev', requestKey: 'same-account-credit' }
+    payload: { kind:'CREDIT',source:'SMALL',minutes:90, reason: '线下充值', reference: 'dev', requestKey: 'same-account-credit' }
   })).statusCode, 200);
   db.prepare(`
-    INSERT INTO class_sessions (id, coach_id, title, venue, starts_at, ends_at, points, capacity)
-    VALUES ('real-login-class', ?, '棒球课', '训练室 A', ?, ?, 10, 4)
+    INSERT INTO class_sessions (id, coach_id, title, venue, starts_at, ends_at, points, capacity,class_kind)
+    VALUES ('real-login-class', ?, '棒球课', '训练室 A', ?, ?, 30, 4,'SMALL')
   `).run(coachId, dateAt('2026-11-18', 960), dateAt('2026-11-18', 990));
   const reviewPath = '/api/admin/registrations/' + registration.userId + '/review';
   assert.equal(registration.status, 'PENDING');
@@ -107,7 +107,7 @@ test('wechat login uses server config, binds existing identities and issues role
   });
   assert.equal(ownBooking.statusCode, 200);
   assert.equal(ownBooking.json().status, 'CONFIRMED');
-  assert.equal((await app.inject({ url: '/api/me/account', headers: headers(parent.token) })).json().balance, 20);
+  assert.equal((await app.inject({ url: '/api/me/account', headers: headers(parent.token) })).json().small.available,60);
 
   const coachAccount = await login(app, 'coach');
   changeWechatRole(db, appId, coachAccount.accountId, 'bind-coach', coachId, now.toISOString());
@@ -186,17 +186,17 @@ test('不同微信管理员和 Web 后台共享已保存的教练、课型和排
   const date = '2026-11-18';
   const added = await app.inject({ method: 'POST', url: '/api/admin/classes', headers: staff[1],
     payload: { title: '联合训练', venue: '训练场地 A', date, startMinute: 900, duration: 60, capacity: 5,
-      points: 20, coachIds: [coachId], courseTypeId, requestKey: 'shared-class' } });
+      classKind:'LARGE',coachIds: [coachId], courseTypeId, requestKey: 'shared-class' } });
   assert.equal(added.statusCode, 200);
 
-  const pricing = { name: '共享教练', enabled: true, pointsPerSlot: 42, points90: 53, points120: 69 };
+  const pricing={name:'共享教练',enabled:true,introduction:'擅长投捕配合'};
   const edited = await app.inject({ method: 'PUT', url: base + '/coaches/' + coachId, headers: web, payload: pricing });
   assert.equal(edited.statusCode, 204);
   for (const identity of [...staff, web]) {
     const path = identity === web ? base : '/api/admin';
     const coaches = await app.inject({ url: path + '/coaches', headers: identity });
     const [shared] = coaches.json();
-    assert.deepEqual([shared.id, shared.pointsPerSlot, shared.points90, shared.points120], [coachId, 42, 53, 69]);
+    assert.deepEqual([shared.id,shared.introduction],[coachId,pricing.introduction]);
     const types = await app.inject({ url: path + '/course-types', headers: identity });
     assert.deepEqual(types.json(), [type.json()]);
     const classes = await app.inject({ url: path + '/classes?date=' + date, headers: identity });

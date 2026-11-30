@@ -25,6 +25,7 @@ export function link(label, page, params, style = 'txt') {
 export const empty = label => html`<p class="empty">${label}</p>`;
 export const title = (name, right = '') => html`<div class="section-head"><h1>${name}</h1>${right}</div>`;
 export const buttons = (...items) => html`<div class="buttons">${items}</div>`;
+export const annualBadge = active => active ? html`<img class="annual-check" src="./icons/annual-seal.svg" alt="大团课年卡">` : '';
 export const stamp = text => html`<span class="stamp">${text}</span>`;
 export const box = (name, body, action = '') => html`<section class="box"><div class="box-head"><h2>${name}</h2>${action}</div>${body}</section>`;
 export const details = pairs => html`<dl>${pairs.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value ?? '—'}</dd></div>`)}</dl>`;

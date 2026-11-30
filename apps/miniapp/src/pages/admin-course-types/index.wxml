@@ -27,7 +27,7 @@
         data-field="partialRefund" bindinput="changeField" disabled="{{busy}}" />
     </label>
     <view wx:if="{{editingId}}" class="muted">保存后，新排课使用新规则。已排课程和预约保留原规则。</view>
-    <view class="muted">取消预约时自动退回积分，小数部分舍去。</view>
+    <view class="muted">取消预约时按比例退回课时，精确到整分钟。</view>
     <view wx:if="{{saveError}}" class="form-error">{{saveError}}</view>
     <view class="section-actions form-actions">
       <button class="button quiet" bindtap="close" disabled="{{busy}}" hover-class="press">返回</button>

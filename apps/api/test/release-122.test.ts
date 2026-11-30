@@ -31,11 +31,11 @@ test('两位家长共用同一队员余额，兄弟姐妹分别预留、扣分�
   assert.equal((await call('POST', '/api/admin/registrations/' + sibling + '/review', admin, { decision: 'APPROVE', revision: draft.revision })).statusCode, 200);
   assert.equal((await call('GET', '/api/admin/parents/' + sibling, admin)).json().jerseyNumber, '07');
   assert.deepEqual((await call('GET', '/api/me/player-search?q=07', b)).json(), [{ id: sibling, name: create.child.name, jerseyNumber: '07' }]);
-  assert.equal((await call('POST', '/api/admin/accounts/' + sibling + '/ledger', admin, { points: 80, note: '弟妹充值', requestKey: 'sibling-credit' })).statusCode, 200);
+  assert.equal((await call('POST', '/api/admin/accounts/' + sibling + '/ledger', admin, { kind:'CREDIT',source:'SMALL',minutes:80,reason: '弟妹充值', requestKey: 'sibling-credit' })).statusCode, 200);
   const group = { type: 'GROUP', classSessionId: '2030-12-31-strength' };
   const group2 = { type: 'GROUP', classSessionId: 'overlap' };
-  db.exec(`INSERT INTO class_sessions(id,coach_id,title,venue,starts_at,ends_at,points,capacity)
-    SELECT 'overlap','wang','重叠班次',venue,'2030-12-31T02:30:00.000Z','2030-12-31T03:30:00.000Z',points,capacity
+  db.exec(`INSERT INTO class_sessions(id,coach_id,title,venue,starts_at,ends_at,points,capacity,class_kind)
+    SELECT 'overlap','wang','重叠班次',venue,'2030-12-31T02:30:00.000Z','2030-12-31T03:30:00.000Z',points,capacity,class_kind
     FROM class_sessions WHERE id='2030-12-31-strength'`);
   const search = (await call('GET', '/api/me/player-search?q=' + encodeURIComponent('陈'), b)).json();
   assert.deepEqual(search, [{ id: 'parent', name: '陈同学', jerseyNumber: null }]);
@@ -52,17 +52,17 @@ test('两位家长共用同一队员余额，兄弟姐妹分别预留、扣分�
   assert.equal((await call('POST', '/api/bookings', b, { ...group2, requestKey: 'overlap' }, 'parent')).json().code, 'SCHEDULE_CONFLICT');
   assert.equal((await call('POST', '/api/bookings', a, { ...group, requestKey: 'sibling-class' }, sibling)).statusCode, 200);
   const account = async (token: string, id: string) => (await call('GET', '/api/me/account', token, undefined, id)).json();
-  assert.equal((await account(a, 'parent')).reservedPoints, 40);
+  assert.equal((await account(a, 'parent')).small.held,60);
   assert.deepEqual(await account(a, 'parent'), await account(b, 'parent'));
   assert.equal((await call('POST', '/api/admin/bookings/' + booking.id + '/approve', admin, {})).statusCode, 204);
-  assert.equal((await account(b, 'parent')).balance, 280);
-  assert.equal((await account(a, sibling)).balance, 80);
-  assert.equal((await account(a, sibling)).reservedPoints, 40);
+  assert.equal((await account(b, 'parent')).small.available,1140);
+  assert.equal((await account(a, sibling)).small.remaining,80);
+  assert.equal((await account(a, sibling)).small.held,60);
   const familyWallets = async (token: string) => (await call('GET', '/api/me/wallets', token)).json<PlayerWallet[]>();
   const familyBookings = async (token: string) => (await call('GET', '/api/me/bookings?view=family', token)).json<{ upcoming: { rows: { playerName: string }[] } }>().upcoming.rows;
   const wallets = await familyWallets(a);
-  assert.deepEqual(wallets.map(row => [row.id,row.balance,row.reservedPoints]).sort(), [
-    ['parent',280,0],[sibling,80,40]
+  assert.deepEqual(wallets.map(row => [row.id,row.hours?.small.remaining,row.hours?.small.held]).sort(), [
+    ['parent',1200,60],[sibling,80,60]
   ].sort());
   assert.ok(wallets.every(row => !('ledger' in row)));
   assert.deepEqual((await familyBookings(a)).map(row => row.playerName).sort(), ['陈同学','第二名队员'].sort());
@@ -74,7 +74,7 @@ test('两位家长共用同一队员余额，兄弟姐妹分别预留、扣分�
   assert.equal((await call('GET', '/api/me/bookings', b, undefined, 'parent')).statusCode, 403);
   assert.deepEqual(await familyBookings(b), []);
   assert.ok(!(await familyWallets(b)).some(row => row.id === 'parent'));
-  assert.equal((await account(a, 'parent')).balance, 280);
+  assert.equal((await account(a, 'parent')).small.available,1140);
   const week = (await call('GET', '/api/schedule?week=2031-01-06', a, undefined, sibling)).json();
   assert.equal(week.courses.length, 14);
   assert.ok(week.courses.every((c: { id: string }) => c.id >= '2031-01-06' && c.id < '2031-01-13'));
@@ -147,18 +147,18 @@ test('队员流水和预约分批读取，翻页仍返回完整余额，两个�
   t.after(() => app.close());
   const token = (await app.inject({ method: 'POST',url: '/api/dev/session',payload: { profile: 'parent' } })).json().token;
   const headers = { authorization: 'Bearer ' + token, 'x-player-id': 'parent' };
-  const insert = db.prepare("INSERT INTO ledger(player_id,source,delta,reason,created_at) VALUES ('parent','ADJUSTMENT',1,'翻页测试','2030-12-29')");
+  const insert = db.prepare("INSERT INTO hour_entries(player_id,source,year,kind,delta,minutes,reason,created_at) VALUES ('parent','SMALL',0,'ADJUST',1,1,'翻页测试','2030-12-29')");
   for (let i = 0; i < 30; i++) insert.run();
   const first = (await app.inject({ url: '/api/me/account?limit=25',headers })).json();
-  assert.equal(first.balance,350);
-  assert.equal(first.ledger.length,25);
-  const rest = (await app.inject({ url: '/api/me/account?limit=25&before='+first.nextBefore,headers })).json();
-  assert.equal(rest.balance,350);
-  assert.equal(rest.ledger.length,6);
-  assert.equal(rest.nextBefore,null);
-  assert.equal(new Set([...first.ledger,...rest.ledger].map(entry=>entry.id)).size,31);
-  db.exec(`INSERT INTO bookings (id,player_id,type,class_id,coach_id,title,venue,starts_at,ends_at,points,request_key,request_payload,created_at)
-    SELECT 'book-'||id,'parent','GROUP',id,coach_id,title,venue,starts_at,ends_at,points,id,'{}',starts_at FROM class_sessions`);
+  assert.equal(first.small.remaining,1230);
+  assert.equal(first.entries.length,25);
+  const rest = (await app.inject({ url: '/api/me/account?limit=25&before='+first.next,headers })).json();
+  assert.equal(rest.small.remaining,1230);
+  assert.equal(rest.entries.length,7);
+  assert.equal(rest.next,null);
+  assert.equal(new Set([...first.entries,...rest.entries].map(entry=>entry.id)).size,32);
+  db.exec(`INSERT INTO bookings (id,player_id,type,class_id,coach_id,title,venue,starts_at,ends_at,points,request_key,request_payload,created_at,hour_source,hour_year)
+    SELECT 'book-'||id,'parent','GROUP',id,coach_id,title,venue,starts_at,ends_at,points,id,'{}',starts_at,class_kind,CASE class_kind WHEN 'SMALL' THEN 0 ELSE 2030 END FROM class_sessions`);
   const feed = (await app.inject({ url: '/api/me/bookings?view=pages',headers })).json();
   assert.equal(feed.upcoming.rows.length,25);
   assert.deepEqual(feed.history,{ rows: [],next: null });

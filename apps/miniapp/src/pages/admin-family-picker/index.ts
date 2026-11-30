@@ -46,7 +46,7 @@ Page({
         const label = parent.contact ? name + ' · ' + parent.contact.name + ' · 尾号 ' + tail : name;
         const [year, month] = (parent.child?.birthMonth ?? '').split('-');
         const birthMonth = month ? year + '年' + Number(month) + '月' : '';
-        return { id: parent.id, name, contact, birthMonth, label };
+        return { id: parent.id,annual:parent.hours?.annual, name, contact, birthMonth, label };
       });
       this.setData({ matches });
     } catch (error) {

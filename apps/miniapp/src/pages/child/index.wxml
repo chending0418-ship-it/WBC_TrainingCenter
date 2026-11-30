@@ -41,7 +41,7 @@
     </view>
     <view class="en-state {{registration.status === 'APPROVED' ? 'approved-state' : ''}}">
       <view class="en-state-title">{{registration.status === 'PENDING' ? '等待管理员审核' : (registration.status === 'RETURNED' ? '请补充资料' : '注册已通过')}}</view>
-      <view class="en-state-note">{{registration.status === 'PENDING' ? '申请已提交。审核结果可在「我的账户」查看。' : (registration.status === 'RETURNED' ? registration.reason : registration.child.name + '已取得团课和私教的预约资格。')}}</view>
+      <view class="en-state-note">{{registration.status === 'PENDING' ? '申请已提交。审核结果可在「我的账户」查看。' : (registration.status === 'RETURNED' ? registration.reason : registration.child.name + '已取得大团课和小班课的预约资格。')}}</view>
     </view>
     <block wx:if="{{registration.status === 'PENDING'}}">
       <view class="en-sub">本次申请</view>
@@ -50,7 +50,7 @@
         <view wx:if="{{registration.child.jerseyNumber}}" class="en-meta"><text>背号</text><text>{{registration.child.jerseyNumber}}</text></view>
         <view class="en-meta"><text>提交时间</text><text>{{registration.submittedLabel}}</text></view>
       </view>
-      <view class="en-hint">审核通过后，即可申请团课和私教。</view>
+      <view class="en-hint">审核通过后，即可申请大团课和小班课。</view>
     </block>
     <block wx:else>
       <view class="en-heading"><text>{{registration.status === 'RETURNED' ? '申请资料' : '队员资料'}}</text></view>

@@ -1,7 +1,7 @@
 import { allowPage, fetchAdminFile } from '../../lib/session';
 import { errorMessage } from '../../lib/request';
 
-const categories = [{ key: 'players', label: '队员档案' }, { key: 'bookings', label: '预约历史' }, { key: 'deductions', label: '积分扣减明细' }];
+const categories = [{ key: 'players', label: '队员档案' }, { key: 'bookings', label: '预约历史' }, { key: 'deductions', label: '课时扣减明细' }];
 // Exported CSV quotes every field. Embedded commas, quotes and line breaks belong to the cell.
 function csvRows(text: string) {
   const rows: string[][] = [];

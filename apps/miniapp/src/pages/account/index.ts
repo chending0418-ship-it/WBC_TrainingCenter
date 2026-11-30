@@ -8,7 +8,7 @@ Page({
   data: {
     authorized: false, canEnterAdmin: false, canEnterCoach: false, enteringRole: false,
     loaded: false, error: '',
-    wallets: [] as (PlayerWallet & { available: number; title: string })[]
+    wallets: [] as (PlayerWallet & { title: string })[]
   },
   sequence: 0,
   renderedVersion: 0,
@@ -45,7 +45,7 @@ Page({
       if (seq !== this.sequence) return;
       this.renderedVersion = readVersion(path);
       this.setData({ loaded: true, error: '', wallets: rows.map(row => ({
-        ...row, available: row.balance - row.reservedPoints, title: row.name || '待关联积分'
+        ...row, title: row.name || '队员'
       })) });
     } catch (error) {
       if (seq === this.sequence) this.setData({ error: errorMessage(error) });

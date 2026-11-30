@@ -57,32 +57,6 @@ Page({
       wx.stopPullDownRefresh();
     }
   },
-  avatarFailed() {
-    this.setData({ 'identity.avatarUrl': '' });
-  },
-  async setAvatar(event: { detail: { avatarUrl?: string } }) {
-    const src = event.detail.avatarUrl;
-    if (!src || this.data.uploading || !this.data.hasProfile) return;
-    this.setData({ uploading: true });
-    try {
-      const photo = await wx.compressImage({ src, compressedWidth: 384, quality: 80 });
-      const image = await new Promise<string>((resolve, reject) => wx.getFileSystemManager().readFile({
-        filePath: photo.tempFilePath, encoding: 'base64',
-        success: result => resolve(String(result.data)), fail: reject
-      }));
-      if (image.length > 520000) {
-        wx.showToast({ title: '图片过大，请选择较小的头像', icon: 'none' });
-        return;
-      }
-      const { avatarKey } = await roleRequest<{ avatarKey: string }>('COACH', '/api/coach/me/avatar', 'PUT', { image });
-      this.setData({ 'identity.avatarUrl': coachIdentity(this.data.identity.label, avatarKey).avatarUrl });
-      wx.showToast({ title: '头像已保存', icon: 'none' });
-    } catch (error) {
-      wx.showToast({ title: errorMessage(error), icon: 'none' });
-    } finally {
-      this.setData({ uploading: false });
-    }
-  },
   togglePlan(event: WechatMiniprogram.TouchEvent) {
     const key = event.currentTarget.dataset.key;
     this.setData({ expandedPlan: this.data.expandedPlan === key ? '' : key });

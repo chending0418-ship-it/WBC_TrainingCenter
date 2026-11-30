@@ -1,2 +1,1 @@
-@import "../../calendar/private.wxss";
-.login-private { text-align:center; margin-top:20px; }
+.bio { margin-top:14px; line-height:1.75; white-space:pre-wrap; color:#53464a; }

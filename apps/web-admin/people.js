@@ -1,14 +1,19 @@
 import { bindGuardianPicker, guardianLabel, guardianPicker } from './player-links.js';
-import { accountUrl, bookingLabels, box, buttons, confirmAction, datetime, details, field, filter, gender,
-  href, html, link, maskedPhone, phoneTail, regLabels, select, stamp, submit, table, tabs, title } from './ui.js';
+import { annualBadge, accountUrl, bookingLabels, box, buttons, confirmAction, datetime, details, field, filter, gender,
+  html, link, maskedPhone, phoneTail, regLabels, select, stamp, submit, table, title } from './ui.js';
 
 const directoryChoices = [['submitted', '已提交队员资料'], ['missing', '仅登录、未提交资料'],
   ...Object.entries(regLabels).filter(([key]) => key !== 'UNREGISTERED')];
 const nameOf = family => family.childName || '未填写队员资料';
 const stateOf = family => regLabels[family.registrationStatus || 'UNREGISTERED'];
-function balances(account) {
-  return html`<div class="balance-pair"><div><small>可用积分</small><b>${account.balance - account.reservedPoints}</b></div>
-    <div><small>预约预留</small><b>${account.reservedPoints}</b></div></div>`;
+const h = minutes => Number(((minutes || 0)/60).toFixed(2));
+const sourceLabel = {PASS:'大团课年卡',LARGE:'大团课',SMALL:'小班课'};
+const kindLabel = {OPEN:'开通年卡',CREDIT:'购买课时',ADJUST:'调整课时',REVERSE:'撤销',HOLD:'预约占用',RELEASE:'释放占用',USE:'训练结算',CANCEL:'取消扣时'};
+function balances(person) {
+  const a=person.hours || person;
+  return html`<div class="form-pad">${table(['权益','可预约','已用','已占用','剩余'],[
+    ...(a.annual?[[a.year+' 大团课年卡','全年畅用',h(a.passUsed)+' 小时','—','—']]:[]),
+    ...[['大团课',a.large],['小班课',a.small]].map(([label,b])=>[label,...[b.available,b.used,b.held,b.remaining].map(n=>h(n)+' 小时')])])}</div>`;
 }
 
 export async function people(ctx) {
@@ -37,15 +42,15 @@ export async function people(ctx) {
     const rows = await ctx.api('/parents?' + query.toString());
     if (!ctx.active() || request !== revision) return;
     const contents = rows.map(family => [
-      html`<b>${missing ? '未提交队员资料' : nameOf(family)}${family.jerseyNumber ? ' · #' + family.jerseyNumber : ''}</b>`, family.child ? (family.child.birthMonth || '—') + ' · ' + gender(family.child.gender) : '—',
-      phoneTail(family.contact), stamp(stateOf(family)), family.balance - family.reservedPoints, family.reservedPoints,
+      html`<b>${missing ? '未提交队员资料' : nameOf(family)}${annualBadge(family.hours?.annual)}${family.jerseyNumber ? ' · #' + family.jerseyNumber : ''}</b>`, family.child ? (family.child.birthMonth || '—') + ' · ' + gender(family.child.gender) : '—',
+      phoneTail(family.contact), stamp(stateOf(family)), family.hours.annual?'全年畅用':h(family.hours.large.available)+' 小时', h(family.hours.small.available)+' 小时',
       choosing ? link('选择队员', 'finance', { id: family.id, mode }) : family.child ? html`<div class="coach-row-actions">
         ${link('编辑资料', 'person', { id: family.id, filter: selected, q: form.q.value.trim() })}
-        ${link('调整积分', 'finance', { id: family.id, mode: 'adjust' })}</div>` : '—'
+        ${link('调整课时', 'finance', { id: family.id, mode: 'adjust' })}</div>` : '—'
     ]);
     const count = rows.length === 50 ? '显示前 50 名，请搜索缩小范围' : '共 ' + rows.length + (missing ? ' 个账户' : ' 名');
     result.innerHTML = box(missing ? '未提交资料的账户' : '队员名单',
-      table([missing ? '账户' : '队员', '出生年月 · 性别', '联系人 · 尾号', '注册状态', '可用积分', '预留积分', ''], contents, missing ? '未找到符合条件的账户' : '未找到符合条件的队员'),
+      table([missing ? '账户' : '队员', '出生年月 · 性别', '联系人 · 尾号', '注册状态', '大团课可约', '小班课可约', ''], contents, missing ? '未找到符合条件的账户' : '未找到符合条件的队员'),
       html`<span class="secondary">${count}</span>`).value;
   }
   function update() {
@@ -80,7 +85,7 @@ export async function person(ctx) {
     ${box('关联家长', html`${guardianTable(guardians)}
       ${family.registrationStatus === 'APPROVED' ? html`<form class="form-pad" id="guardian">${guardianPicker}${buttons(submit('添加关联家长'))}</form>` :
         html`<p class="form-pad">队员审核通过后可添加关联家长。</p>`}`)}
-    </div>${box('积分账户',html`${balances(family)}${family.child ? buttons(link('调整积分','finance',{id,mode:'adjust'},'wb outline')) : ''}`)}
+    </div>${box('课时账户',html`${balances(family)}${family.child ? buttons(link('调整课时','finance',{id,mode:'adjust'},'wb outline')) : ''}`)}
     <details class="box recent-bookings"><summary>近期预约</summary><div aria-live="polite"></div></details>`);
   if (!root) return;
   const recent = root.querySelector('.recent-bookings');
@@ -90,8 +95,8 @@ export async function person(ctx) {
     loaded = true;
     try {
       const bookings = await ctx.api(accountUrl(id) + '/bookings?limit=12');
-      if (ctx.active()) recent.querySelector('div').innerHTML = table(['开课时间','课程','教练','积分','状态'],bookings.map(b =>
-        [datetime(b.startsAt),b.title,b.coachName,b.points,stamp(bookingLabels[b.status])]), '暂无预约').value;
+      if (ctx.active()) recent.querySelector('div').innerHTML = table(['开课时间','课程','教练','小时','状态'],bookings.map(b =>
+        [datetime(b.startsAt),b.title,b.coachName,h(b.points),stamp(bookingLabels[b.status])]), '暂无预约').value;
     } catch (error) { loaded = false; if (ctx.active()) ctx.notice(error.message); }
   };
   const jersey = root.querySelector('#jersey');
@@ -137,93 +142,120 @@ export async function person(ctx) {
   });
 }
 
+const operations = [
+  ['PASS', '开通大团课年卡'], ['LARGE', '增加大团课课时'], ['SMALL', '增加小班课课时'],
+  ['ADJUST_LARGE', '调整大团课课时'], ['ADJUST_SMALL', '调整小班课课时']
+];
+function hourPack(label, term, bucket) {
+  return html`<div class="hour-pack"><div class="pack-title"><b>${label}</b><small>${term}</small></div>
+    <div class="pack-metrics">${[['可预约',bucket.available],['预约占用',bucket.held],['已用',bucket.used]].map(([title,n]) =>
+      html`<div><small>${title}</small><b>${h(n)} <small>小时</small></b></div>`)}</div>
+    <small>剩余 ${h(bucket.remaining)} 小时，含预约占用</small></div>`;
+}
+
 export async function finance(ctx) {
   const id = ctx.query.get('id');
-  const adjusting = ctx.query.get('mode') === 'adjust';
-  const mode = adjusting ? 'adjust' : 'credit';
   if (!id) {
-    ctx.show(html`${title('积分调整')}${box('队员账户', html`<div class="finance-selector"><span>选择办理充值或调整的队员</span>
-      ${link('选择队员','people',{ choose: 'finance',mode },'wb outline')}</div>`)}`);
+    ctx.show(html`${title('课时管理')}${box('队员账户',buttons(link('选择办理队员','people',{choose:'finance'},'wb')))}`);
     return;
   }
-  const path = accountUrl(id);
-  const [family, account] = await Promise.all([
-    loadFamily(ctx, id), ctx.api(path + '?limit=25' + (ctx.query.get('before') ? '&before=' + encodeURIComponent(ctx.query.get('before')) : ''))
-  ]);
-  const action = adjusting ? '确认调整' : '确认充值';
-  const pointForm = html`${tabs([
-    ['充值', href('finance', { id: family.id }), !adjusting],
-    ['调整', href('finance', { id: family.id, mode: 'adjust' }), adjusting]
-  ])}<form class="form-pad">
-    ${adjusting ? select('调整方向', 'direction', [['1', '增加'], ['-1', '扣减']], '1') : ''}
-    ${field(adjusting ? '调整积分（必填）' : '充值积分（必填）', 'points', '', { type: 'number', min: 1, max: 100000 })}
-    ${field(adjusting ? '调整原因（必填）' : '充值备注（必填）', 'reason')}
-    ${adjusting ? html`<div>${select('关联预约（选填）', 'bookingId', [['', '无关联预约']], '')}
-      <button type="button" class="txt" data-choices="bookingId">查询可关联预约</button></div>
-      <div id="past-training" hidden>${select('关联历史训练（选填）', 'trainingId', [['', '不关联训练']], '')}
-      <button type="button" class="txt" data-choices="trainingId">查询历史训练</button></div>
-      ${field('备注（选填）', 'reference', '', { required: false })}` : ''}
-    ${buttons(submit(action))}</form>`;
-  const rows = account.ledger.map(row => {
-    const reversible = ['OFFLINE_CREDIT', 'ADJUSTMENT'].includes(row.source) && row.reversalId == null;
-    const undo = reversible ? html`<button type="button" class="txt" data-undo="${row.id}">撤销记录</button>` : row.reversalId ? '已撤销' : '—';
-    return [datetime(row.createdAt), html`${row.reason}${row.reference ? html`<div>${row.reference}</div>` : ''}${row.trainingStart ? html`<div>关联训练 ${datetime(row.trainingStart)} · ${row.trainingTitle}</div>` : ''}`, html`<b>${row.delta > 0 ? '+' : ''}${row.delta}</b>`, undo];
-  });
-  const root = ctx.show(html`${title('积分调整')}<div class="account-line"><span>当前队员</span><b>${nameOf(family)}</b>
-    ${family.contact ? family.contact.name + ' · 尾号 ' + family.contact.phone.replace(/\D/g, '').slice(-4) : ''}
-    ${link('搜索并更换', 'people', { choose: 'finance', mode })}</div>
-    <div class="split finance">${box('账户操作', pointForm)}<div>${box('账户余额', balances(account))}
-    ${box('积分流水', table(['时间', '项目', '变动', '操作'], rows, '暂无积分流水'), html`<span>${ctx.query.has('before') ? link('最近流水','finance',{ id,mode }) : ''}
-      ${account.nextBefore ? link('更早流水','finance',{ id,mode,before: account.nextBefore }) : ''}</span>`)}</div></div>`);
-  if (!root) return;
-  if (adjusting) root.querySelector('[name=direction]').onchange = event => {
-    root.querySelector('#past-training').hidden = event.target.value !== '-1';
-  };
-  for (const button of root.querySelectorAll('[data-choices]')) {
-    const name = button.dataset.choices;
-    const list = root.querySelector('select[name=' + name + ']');
-    const endpoint = name === 'bookingId' ? path + '/bookings' : '/past-training';
-    let after = '';
-    button.onclick = async () => {
-      button.disabled = true;
-      try {
-        const result = await ctx.api(endpoint + '?view=choices' + (after ? '&after=' + encodeURIComponent(after) : ''));
-        if (!ctx.active()) return;
-        for (const row of result.rows) list.add(new Option(datetime(row.startsAt) + ' · ' + row.title, row.id));
-        after = result.next;
-        button.hidden = !after;
-        if (after) button.textContent = '加载更早的记录';
-        if (!result.rows.length) ctx.notice('暂无可关联的记录');
-      } catch (error) {
-        if (ctx.active()) ctx.notice(error.message);
-      } finally { button.disabled = false; }
+  const todayYear = Number(new Date(Date.now() + 28800000).toISOString().slice(0,4));
+  const year = Number(ctx.query.get('year')) || todayYear;
+  const path = accountUrl(id), before = ctx.query.get('before');
+  const account = await ctx.api(path+'?year='+year+(before?'&before='+encodeURIComponent(before):''));
+  const requested = ctx.query.get('mode');
+  const mode = requested === 'adjust' ? 'ADJUST_LARGE' : requested;
+  const operation = operations.find(([op]) => op === mode);
+  const home = {id,year};
+  const identity = html`<div class="account-line member-strip"><small>当前队员</small><b>${account.childName}${annualBadge(account.currentAnnual)}</b>
+    ${account.jerseyNumber ? stamp('#'+account.jerseyNumber) : ''}${link('搜索并更换','people',{choose:'finance',mode:operation?.[0]})}</div>`;
+  const yearField = html`<label class="finance-year">大团课权益年度 <input type="number" id="year" min="2000" max="2100" value="${year}"></label>`;
+  const bindYear = root => {
+    const input = root.querySelector('#year');
+    if (input) input.onchange = () => {
+      if (input.checkValidity() && input.value && Number(input.value) !== year)
+        ctx.navigate('finance',{id, year:input.value, mode});
     };
+  };
+  async function save(body) {
+    await ctx.write(path+'/ledger','POST',body,true);
+    if (!ctx.active()) return;
+    ctx.notice('课时已保存');
+    if (operation) ctx.navigate('finance',home);
+    else ctx.refresh();
   }
-  async function record(payload) {
-    await ctx.write(path + '/ledger', 'POST', payload, true);
-    if (ctx.active()) { ctx.notice('积分流水已更新'); ctx.refresh(); }
+  if (!operation) {
+    const entries = account.entries.map(e => [datetime(e.createdAt),html`${kindLabel[e.kind]}<small class="entry-note">${e.reason}</small>`,
+      sourceLabel[e.source]+' · '+(e.kind==='OPEN'?'全年畅用':(e.delta>0?'+':'')+h(e.delta||e.minutes)+' 小时'),
+      ['CREDIT','OPEN','ADJUST'].includes(e.kind)&&!e.reversedBy?html`<button class="txt" data-undo="${e.id}">撤销</button>`:e.reversedBy?'已撤销':'—']);
+    const large = account.annual ? html`<div class="hour-pack pass-pack"><b>${year} 大团课年卡</b><div class="pack-title"><strong>${year>todayYear?'待生效':year<todayYear?'已到期':'全年畅用'}</strong>
+      <span>本年已用 ${h(account.passUsed)} 小时</span></div><small>${year} 年 1 月 1 日至 12 月 31 日</small></div>
+      <div class="hour-pack pack-title"><span>另购大团课可约课时</span><b>${h(account.large.available)} 小时</b></div>`
+      : hourPack('大团课课时','至 '+year+'.12.31',account.large);
+    const credits = operations.slice(0,3).map(([key,label],index) => link(html`<span><b>${label}</b>
+      <small>${['选择适用年度，全年畅用','选择适用年度，录入小时数','录入小时数，用完为止'][index]}</small></span><span aria-hidden="true">›</span>`,
+      'finance',{...home,mode:key},'fund-link'));
+    const root = ctx.show(html`${title('课时管理')}${identity}<div class="split equal hour-layout">
+      ${box('队员权益',html`<div class="fund-stack">${large}${hourPack('小班课课时','用完为止',account.small)}
+      ${buttons(link('调整课时','finance',{...home,mode:'adjust'},'wb outline'),link('办理入账','finance',{...home,mode:'PASS'},'wb'))}</div>`,yearField)}
+      <div>${box('办理入账',html`<div class="fund-stack">${credits}</div>`)}${box('最近流水',
+      table(['日期','事项','权益 / 变动',''],entries,'暂无课时记录'),
+      buttons(before?link('最近流水','finance',home):'',account.next?link('更早流水','finance',{...home,before:account.next}):''))}</div></div>`);
+    if (!root) return;
+    bindYear(root);
+    root.addEventListener('click',e=>{
+      const b=e.target.closest('[data-undo]');
+      if (!b) return;
+      ctx.perform(async()=>{
+        const res=await confirmAction('撤销课时记录',account.childName+' · 流水 #'+b.dataset.undo,'撤销原因');
+        if(res && ctx.active())await save({kind:'REVERSE',original:Number(b.dataset.undo),reason:res.reason});
+      });
+    });
+    return;
   }
-  root.querySelector('form').onsubmit = event => {
-    event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.currentTarget));
-    const points = Number(data.points);
-    const amount = adjusting ? points * Number(data.direction) : points;
-    ctx.perform(async () => {
-      const confirmation = await confirmAction(action, nameOf(family) + '的可用积分将从 ' +
-        (account.balance - account.reservedPoints) + ' 变为 ' + (account.balance - account.reservedPoints + amount) + '。');
-      if (!confirmation || !ctx.active()) return;
-      const base = { reason: data.reason.trim(), reference: data.reference?.trim() };
-      await record(adjusting ? { ...base, source: 'ADJUSTMENT', delta: amount, trainingId: amount < 0 ? data.trainingId : undefined, bookingId: data.bookingId || null } :
-        { note: data.reason.trim(), source: 'OFFLINE_CREDIT', points });
+  const [op,label] = operation;
+  const adjusting = op.startsWith('ADJUST'), source = op.replace('ADJUST_','');
+  const small = source === 'SMALL', pass = source === 'PASS';
+  const kind = adjusting ? 'ADJUST' : pass ? 'OPEN' : 'CREDIT';
+  const action = adjusting ? '确认调整' : pass ? '确认开通' : '确认入账';
+  const root = ctx.show(html`${title(label,link('返回课时管理','finance',home))}${identity}
+    <div class="split equal hour-layout">${box(adjusting?'调整信息':'入账信息',html`<form class="form-pad">
+    ${select('办理项目','operation',adjusting?operations.slice(3):operations.slice(0,3),op)}
+    ${small?'':yearField}${pass?'':field(adjusting?'调整小时数（扣减填负数）':'购买小时数','amount','',{type:'number'})}
+    <p class="quiet-text">${small?'小班课课时用完为止。':year+' 年 1 月 1 日至 12 月 31 日'}</p>
+    ${adjusting?html`<div id="training" hidden>${select('关联训练（选填）','trainingId',[['','不关联训练']],'')}<button type="button" class="txt" data-search>查询历史训练</button></div>`:''}
+    ${field(adjusting?'调整原因':'入账备注','reason','',{maxLength:100})}${buttons(submit(action))}</form>`)}
+    ${box('办理后',html`<div class="form-pad">${details([['办理队员',account.childName+(account.jerseyNumber?'　#'+account.jerseyNumber:'')],
+      ['办理后',html`<b id="projected"></b>`],['生效时间',pass?year+' 年':'入账后']])}</div>`)}</div>`);
+  if (!root) return;
+  bindYear(root);
+  const form = root.querySelector('form'), f = form.elements;
+  f.operation.onchange = () => ctx.navigate('finance',{...home,mode:f.operation.value});
+  function update() {
+    if (adjusting) root.querySelector('#training').hidden = !(Number(f.amount.value)<0);
+    root.querySelector('#projected').textContent = pass ? year+' 年大团课全年畅用' :
+      (small?'小班课':'大团课')+'可约 '+h((small?account.small:account.large).available+Math.round(Number(f.amount.value||0)*60))+' 小时';
+  }
+  if (f.amount) { f.amount.step='any'; f.amount.oninput=update; }
+  update();
+  let cursor='';
+  const search = root.querySelector('[data-search]');
+  if (search) search.onclick = async () => {
+    search.disabled = true;
+    try {
+      const data = await ctx.api('/past-training?view=choices'+(cursor?'&after='+encodeURIComponent(cursor):''));
+      for(const row of data.rows) f.trainingId.add(new Option(datetime(row.startsAt)+' · '+row.title,row.id));
+      cursor=data.next; search.hidden=!cursor;
+    } catch (err) { ctx.notice(err.message); } finally { search.disabled=false; }
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const amount=Number(f.amount?.value||0), minutes=Math.round(amount*60);
+    ctx.perform(async()=>{
+      if(!pass&&(!minutes||!Number.isSafeInteger(minutes)||Math.abs(amount*60-minutes)>0.00001||(!adjusting&&minutes<0)))
+        throw Error('请输入有效的小时数，最小单位为一分钟。');
+      if(await confirmAction(action,account.childName+' · '+(small?'':year+' 年 · ')+label+(pass?'':' '+amount+' 小时')) && ctx.active())
+        await save({source,kind,year,minutes,reason:f.reason.value.trim(),trainingId:adjusting&&minutes<0?f.trainingId.value:undefined});
     });
   };
-  root.addEventListener('click', event => {
-    const button = event.target.closest('button[data-undo]');
-    if (!button) return;
-    const original = account.ledger.find(row => String(row.id) === button.dataset.undo);
-    ctx.perform(async () => {
-      const result = await confirmAction('撤销记录', nameOf(family) + ' · ' + original.reason + '（' + original.delta + ' 积分）', '撤销原因');
-      if (result && ctx.active()) await record({ source: 'REVERSAL', reversalOf: original.id, reason: result.reason });
-    });
-  });
 }

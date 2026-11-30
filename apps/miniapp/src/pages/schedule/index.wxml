@@ -1,3 +1,4 @@
+<wxs src="../../lib/hours.wxs" module="hr" />
 <import src="../../calendar/week.wxml" />
 <import src="../../calendar/groups.wxml" />
 <page-meta page-style="{{playerPrompt || detail || confirmation || registrationPrompt ? 'overflow: hidden' : ''}}" />
@@ -12,10 +13,8 @@
 
   <block wx:if="{{today}}">
     <view class="calendar-tabs">
-      <button class="calendar-tab {{mode === 'GROUP' ? 'active' : ''}}" data-mode="GROUP"
-        bindtap="changeMode" hover-class="press" aria-pressed="{{mode === 'GROUP'}}">团课</button>
-      <button class="calendar-tab {{mode === 'PRIVATE' ? 'active' : ''}}" data-mode="PRIVATE"
-        bindtap="changeMode" hover-class="press" aria-pressed="{{mode === 'PRIVATE'}}">私教</button>
+      <view class="calendar-tab active">课程表</view>
+      <navigator class="calendar-tab" url="/pages/public-private/index">教练介绍</navigator>
     </view>
 
     <template is="week" data="{{weekLabel, hasPrevious, hasNext, dates, today, showDays: mode === 'GROUP', busy: booking}}" />
@@ -24,65 +23,6 @@
       <template is="groups" data="{{groups, total, today, booking, showBooking: true}}" />
     </block>
 
-    <block wx:else>
-      <scroll-view wx:if="{{coaches.length}}" class="coach-strip" scroll-x="{{true}}" aria-label="选择私教教练">
-        <view class="coach-choices">
-          <button wx:for="{{coaches}}" wx:key="id" class="coach-choice {{index === coachIndex ? 'active' : ''}}"
-            data-index="{{index}}" bindtap="changeCoach" disabled="{{booking}}" hover-class="press"
-            aria-pressed="{{index === coachIndex}}" aria-label="{{item.label}}">
-            <view class="coach-face">
-              <image wx:if="{{item.avatarUrl}}" src="{{item.avatarUrl}}" mode="aspectFill" data-index="{{index}}" data-url="{{item.avatarUrl}}" binderror="avatarFailed" />
-              <text wx:else>{{item.initial}}</text>
-            </view>
-            <text class="coach-name">{{item.label}}</text>
-          </button>
-        </view>
-      </scroll-view>
-      <view wx:if="{{coaches.length}}" class="agenda-heading">
-        <view class="agenda-title" role="heading" aria-level="2">私教时段</view>
-        <button class="button quiet row-action" bindtap="openCoachIntro" disabled="{{booking}}" hover-class="press"
-          aria-label="查看{{coaches[coachIndex].label}}的教练介绍">教练介绍</button>
-      </view>
-      <view wx:if="{{slotLoading}}" class="message">正在查询可约时段…</view>
-      <view wx:elif="{{slotError}}" class="message">
-        <view>{{slotError}}</view>
-        <button class="button quiet" bindtap="refreshSlots" hover-class="press">重新查询</button>
-      </view>
-      <view wx:if="{{!slotLoading && !coaches.length}}" class="message">暂无开放私教预约的教练。</view>
-      <block wx:elif="{{!slotLoading && (privateDays.length || !slotError)}}">
-        <view class="card-note">私教预约须经俱乐部管理员审核，确认后扣积分。</view>
-        <view wx:for="{{privateDays}}" wx:key="date" wx:for-item="day" wx:for-index="di" class="availability-day">
-          <view class="row-name">{{day.label}}</view>
-          <text wx:if="{{!day.ranges.length}}" class="card-note">暂无可约时段</text>
-          <view wx:for="{{day.ranges}}" wx:key="startsAt" wx:for-item="range" wx:for-index="ri" class="time-range">
-            <view wx:if="{{range.booked}}" class="private-period occupied {{range.mine ? 'mine' : ''}}"><text>{{range.label}}</text><text>{{range.mine ? '我的预约 · ' + range.venue : '已被预约'}}</text></view>
-            <button wx:else class="button quiet range-toggle" data-range="{{range.startsAt}}" bindtap="toggleRange"
-              aria-expanded="{{selectedRange === range.startsAt}}" disabled="{{booking}}" hover-class="press">
-              <text>{{range.label}}</text><text class="range-action">{{selectedRange === range.startsAt ? '收起' : '选时段'}}</text>
-            </button>
-            <view wx:if="{{!range.booked && selectedRange === range.startsAt}}" class="range-detail">
-              <view class="card-note">选择开始时间</view>
-              <view class="start-options">
-                <button wx:for="{{range.starts}}" wx:key="startsAt" wx:for-item="start" class="button {{selectedStart === start.startsAt ? '' : 'quiet'}}"
-                  data-start="{{start.startsAt}}" bindtap="chooseStart" disabled="{{booking}}" aria-pressed="{{selectedStart === start.startsAt}}" hover-class="press">{{start.label}}</button>
-              </view>
-              <block wx:for="{{range.starts}}" wx:key="startsAt" wx:for-item="start" wx:for-index="si">
-                <block wx:if="{{selectedStart === start.startsAt}}">
-                  <view class="card-note">选择时长，核对申请</view>
-                  <view class="end-options">
-                    <button wx:for="{{start.options}}" wx:key="endsAt" wx:for-item="option" wx:for-index="ei" class="button quiet"
-                      data-day="{{di}}" data-range="{{ri}}" data-start="{{si}}" data-end="{{ei}}" bindtap="bookPrivate" disabled="{{booking}}" hover-class="press">
-                      <text class="end-time">{{option.minutes}} 分钟 · {{option.points}} 积分</text>
-                      <text class="end-price">{{option.endLabel}} 结束</text>
-                    </button>
-                  </view>
-                </block>
-              </block>
-            </view>
-          </view>
-        </view>
-      </block>
-    </block>
   </block>
   <view wx:if="{{detail}}" class="quote-overlay">
     <view class="quote-dialog" aria-role="dialog" aria-label="{{detail.heading}}">
@@ -95,12 +35,12 @@
   </view>
   <view wx:if="{{playerPrompt}}" class="quote-overlay">
     <view class="quote-dialog" aria-role="dialog" aria-label="选择预约队员">
-      <view class="detail-heading"><text class="card-title">选择预约队员</text>
+      <view class="detail-heading"><text class="card-title">为哪位队员预约？</text>
         <button class="button quiet row-action detail-close" bindtap="dismissQuote" hover-class="press">取消</button></view>
       <view class="chooser-course">{{playerPrompt.title}}</view>
       <scroll-view class="chooser-list" scroll-y>
         <button wx:for="{{playerPrompt.players}}" wx:key="id" class="chooser-row" data-id="{{item.id}}" bindtap="pickBookingPlayer" hover-class="press">
-          <text class="chooser-name">{{item.name}}</text><text wx:if="{{item.jerseyNumber}}" class="chooser-jersey">#{{item.jerseyNumber}}</text><view class="chooser-chevron"></view>
+          <view class="chooser-info"><view class="chooser-top"><text class="chooser-name">{{item.name}}</text><image wx:if="{{item.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团课年卡" /><text wx:if="{{item.jerseyNumber}}" class="chooser-jersey">#{{item.jerseyNumber}}</text></view><view class="card-note">{{item.funding}}</view></view><view class="chooser-chevron"></view>
         </button>
       </scroll-view>
     </view>
@@ -116,20 +56,19 @@
   <subscription-reminder id="resultReminder" topic="booking" manual="{{false}}" />
   <view wx:if="{{confirmation}}" class="quote-overlay">
     <view class="quote-dialog" aria-role="dialog" aria-label="提交预约申请">
-      <view class="card-title">提交预约申请</view>
+      <view class="card-title">确认预约申请</view>
       <view class="quote-title">{{confirmation.title}}</view>
       <view class="quote-details">
-        <text>预约队员</text><text>{{confirmation.playerName}}</text>
+        <text>预约队员</text><text>{{confirmation.playerName}}<image wx:if="{{confirmation.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" /></text>
         <text>时间</text><text>{{confirmation.when}}</text>
         <text>教练</text><text>{{confirmation.coach}}</text>
         <text>训练场地</text><text>{{confirmation.venue}}</text>
-        <text>积分</text><text>俱乐部管理员确认后扣除 {{confirmation.points}} 积分</text>
-        <text>当日临时取消</text><text>{{confirmation.refundPoints ? '退回 ' + confirmation.refundPoints + ' 积分' : '不退积分'}}</text>
-      </view>
-      <view class="card-note">取消须在开课前至少 6 小时联系俱乐部管理员。提前一天或更早取消，{{confirmation.refundPoints ? '会退还 ' + confirmation.refundPoints + ' 积分' : '按本课规则退还 0 积分'}}。</view>
+        <text>使用权益</text><text>{{confirmation.funding}}</text>
+        <text>课程时长</text><text>{{hr.h(confirmation.points)}} 小时</text>
+      </view><view class="card-note">{{confirmation.usingPass ? '年卡覆盖本节课，结束后计入本年度已用。' : '预约后占用课时，课程结束后结算。缺席照常扣时。'}}取消请至少提前 6 小时联系俱乐部管理员。{{confirmation.refund}}</view>
       <view class="quote-actions">
         <button class="button quiet" bindtap="dismissQuote" disabled="{{booking}}" hover-class="press">取消</button>
-        <button class="button" bindtap="submitQuote" disabled="{{booking}}" loading="{{booking}}" hover-class="press">提交申请</button>
+        <button class="button" bindtap="submitQuote" disabled="{{booking || confirmation.insufficient}}" loading="{{booking}}" hover-class="press">{{confirmation.insufficient ? '可约课时不足' : '提交申请'}}</button>
       </view>
     </view>
   </view>

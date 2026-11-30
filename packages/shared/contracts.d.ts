@@ -6,12 +6,7 @@ export interface Coach {
 }
 
 export interface ManagedCoach extends Coach {
-  /** Total price of a 60-minute private lesson. */
-  pointsPerSlot: number;
-  points90: number;
-  points120: number;
-  enabled: boolean;
-  privateCourseTypeId: string | null;
+  enabled:boolean;
 }
 
 export interface CourseType {
@@ -22,6 +17,8 @@ export interface CourseType {
 }
 
 export interface PublicCourse {
+  bookedCount?:number;capacity?:number;
+  classKind?: ClassKind;
   id: string;
   title: string;
   coachName: string;
@@ -61,6 +58,7 @@ export type BookingSelection =
   | { type: 'PRIVATE'; coachId: string; startsAt: string; endsAt: string; courseTypeId?: string };
 
 export interface Quote extends PrivateSlot {
+  source?: HourSource; hourYear?: number; availableMinutes?: number|null; annual?: boolean;
   title: string;
   coachName: string;
   venue: string;
@@ -78,11 +76,10 @@ export interface Booking extends Quote {
 }
 
 export interface PlayerWallet {
+  hours: HoursSummary;
   id: string;
   name: string | null;
   jerseyNumber: string | null;
-  balance: number;
-  reservedPoints: number;
 }
 
 export interface Account {
@@ -112,6 +109,7 @@ export interface ApiFailure {
 export type ClassStatus = 'PUBLISHED' | 'CLOSED';
 
 export interface ClassDraft {
+  classKind?: ClassKind;
   trainingPlan?: string;
   coachIds?: string[];
   courseTypeId?: string | null;
@@ -153,7 +151,7 @@ export interface ManagedClass extends ClassDraft {
   status: ClassStatus;
   bookable: boolean;
   bookedCount: number;
-  attendees: { userId: string; childName: string }[];
+  attendees: { userId: string; childName: string; annual?: boolean }[];
 }
 
 export type ManagedLesson = (ManagedClass & { type: 'GROUP' }) | {
@@ -181,13 +179,12 @@ export interface ManagedBooking extends Booking {
 export interface ManagedUser {
   id: string;
   childName: string | null;
-  balance: number;
 }
 
 export interface ManagedParent extends ManagedUser {
+  hours?: HoursSummary; annual?: boolean;
   jerseyNumber: string | null;
   registrationStatus: RegistrationStatus | null;
-  reservedPoints: number;
   contact: ParentContact | null;
   child: Child | null;
 }
@@ -217,6 +214,7 @@ export interface StaffAccount extends Account {
 }
 
 export interface CoachLesson {
+  classKind?: ClassKind;
   trainingPlan: string | null;
   id: string;
   type: BookingSelection['type'];
@@ -224,6 +222,7 @@ export interface CoachLesson {
   venue: string;
   startsAt: string;
   endsAt: string;
+  attendees?: {name:string;annual:boolean}[];
   childNames: string[];
   bookedCount: number;
 }
@@ -266,6 +265,7 @@ export interface Registration {
 
 
 export interface PlayerSummary {
+  hours?: HoursSummary; annual?: boolean;
   id: string;
   name: string;
   jerseyNumber: string | null;
@@ -299,3 +299,11 @@ export interface ClubAnnouncement {
   published: number; isRead?: number;
 }
 export interface AnnouncementPage { rows: ClubAnnouncement[]; next: number | null }
+
+export type ClassKind = 'LARGE' | 'SMALL';
+export type HourSource = ClassKind | 'PASS';
+export interface HourBucket { available:number; remaining:number; held:number; used:number }
+export interface HoursSummary { year:number; annual:boolean; passUsed:number; large:HourBucket; small:HourBucket }
+export interface HourEntry { id:number; kind:string; source:HourSource; year:number; delta:number; minutes:number; reason:string; createdAt:string;
+  reversedBy:number|null; trainingTitle:string|null; trainingStart:string|null }
+export interface HourAccount extends HoursSummary { entries:HourEntry[]; next:number|null }

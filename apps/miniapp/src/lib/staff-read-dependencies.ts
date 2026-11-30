@@ -9,7 +9,7 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
   switch (write) {
     case 'announcements': return resource === 'announcements';
     case 'course-types':
-      return resource === 'course-types' || resource === 'coaches';
+      return resource === 'course-types';
     case 'registrations':
       return ['registrations', 'parents', 'overview', 'player-links','player-search','account-roles'].includes(resource);
     case 'player-links':
@@ -20,7 +20,7 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
       return (resource === 'parents' && (!readId || readId === id)) || resource === 'player-search' ||
         (field === 'jersey' && resource === 'registrations');
     case 'accounts':
-      return field === 'ledger' && (['parents', 'users'].includes(resource) ||
+      return field === 'ledger' && ((resource==='parents' && (!readId || readId===id)) || resource==='users' ||
         (resource === 'accounts' && readId === id && !readField));
     case 'schedule':
     case 'bookings':

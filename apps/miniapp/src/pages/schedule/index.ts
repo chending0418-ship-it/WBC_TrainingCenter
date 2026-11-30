@@ -1,9 +1,9 @@
 import { coachIdentity, coachLabel } from '../../lib/coach-avatar';
-import { familyContext, parentAccountId, hasFreshRead, invalidateRead, readVersion, showParentTab, wechatIdentity } from '../../lib/session';
-import type { Booking, BookingQuote, BookingSelection, Coach, Course, FamilyPlayer, PrivateBoard, Schedule } from '../../../../../packages/shared/contracts.js';
+import { familyContext, familyPlayersPath, parentAccountId, invalidateRead, readVersion, showParentTab, wechatIdentity } from '../../lib/session';
+import type { Booking, BookingQuote, BookingSelection, Coach, Course, FamilyPlayer, Schedule } from '../../../../../packages/shared/contracts.js';
 import { api, errorMessage, RequestError } from '../../lib/client';
 import { privateTimeline, mondayOfWeek } from '../../lib/private-availability';
-import { dateLabel, datetime, localTimestamp, time, timeRange } from '../../lib/display';
+import { datetime, localTimestamp, time, timeRange } from '../../lib/display';
 import { requestOnSubmit } from '../../lib/subscription-request';
 
 import { saveReminder, takeCourseReminder } from '../../lib/registration';
@@ -17,7 +17,7 @@ function weekPath(date: string) { return '/api/schedule?week=' + mondayOfWeek(da
 
 type Confirmation = {
   playerId: string; playerName: string; selection: BookingSelection; revision: string; title: string; when: string; coach: string;
-  venue: string; points: number; refundPoints: number;
+  annual:boolean;usingPass:boolean;funding:string; refund:string; insufficient:boolean; venue: string; points: number; refundPoints: number;
 };
 
 Page({
@@ -52,6 +52,7 @@ Page({
   coursesByDate: new Map<string, Course[]>(),
   approvedCount: 0,
   familyVersion: 0,
+  familyPath: familyPlayersPath(),
   scheduleRequest: 0,
   slotsRequest: 0,
   renderedVersion: 0,
@@ -83,12 +84,10 @@ Page({
     if (!authorized) return;
     this.syncTabOverlay();
     this.pendingReminder = takeCourseReminder() ?? this.pendingReminder;
-    if (!this.renderedVersion || this.renderedVersion !== readVersion(this.schedulePath) || this.familyVersion !== readVersion('/api/me/players') || this.pendingReminder) {
+    if (!this.renderedVersion || this.renderedVersion !== readVersion(this.schedulePath) || this.familyVersion !== readVersion(this.familyPath) || this.pendingReminder) {
       void this.refresh();
     } else if (Date.now() >= this.nextCourseStart) {
       void this.selectDate(this.data.date);
-    } else if (this.data.mode === 'PRIVATE') {
-      void this.refreshSlots();
     }
   },
 
@@ -96,9 +95,8 @@ Page({
     try {
       if (this.data.authorized && !this.data.booking) {
         void this.selectComponent('#clubNotice')?.refresh(true);
-        invalidateRead('/api/me/players');
+        invalidateRead(this.familyPath);
         invalidateRead(this.schedulePath);
-        if (this.data.mode === 'PRIVATE') { invalidateRead('/api/me/private-coaches'); invalidateRead(this.slotsPath); }
         await this.refresh();
       }
     } finally {
@@ -113,10 +111,12 @@ Page({
       const reminder = this.pendingReminder;
       const preferred = reminder?.date || (typeof anchor === 'string' ? anchor : this.data.date) || localTimestamp(Date.now()).slice(0,10);
       const path = weekPath(preferred);
-      const [schedule, family] = await Promise.all([api<Omit<Schedule,'coaches'>>(path), familyContext()]);
+      const year = preferred.slice(0, 4);
+      const [schedule, family] = await Promise.all([api<Omit<Schedule,'coaches'>>(path), familyContext(year)]);
       if (request !== this.scheduleRequest) return;
       this.approvedCount = family.players.filter(row => row.status === 'APPROVED').length;
-      this.familyVersion = readVersion('/api/me/players');
+      this.familyPath = familyPlayersPath(year);
+      this.familyVersion = readVersion(this.familyPath);
       this.schedulePath = path;
       this.renderedVersion = readVersion(path);
       this.coursesByDate = new Map();
@@ -128,8 +128,7 @@ Page({
       }
       this.pendingReminder = null;
       const date = preferred >= schedule.today && preferred <= schedule.lastDate ? preferred : schedule.today;
-      if (reminder?.selection.type === 'PRIVATE') this.preferredCoachId = reminder.selection.coachId;
-      this.setData({ today: schedule.today,lastDate: schedule.lastDate,mode: reminder?.selection.type ?? this.data.mode,loading: false,error: '' });
+      this.setData({ today: schedule.today,lastDate: schedule.lastDate,loading: false,error: '' });
       await this.selectDate(date);
       if (reminder?.selection.type === 'GROUP' && date === reminder.date && this.visible) {
         const id = reminder.selection.classSessionId;
@@ -153,7 +152,7 @@ Page({
       return { ...course, coachLabel: coachLabel(course.coachName), hours: timeRange(course.startsAt, course.endsAt), action, unavailable: action !== '预约' };
     }) }));
     this.setData({ date, ...week, groups });
-    if (this.visible && this.data.mode === 'PRIVATE') return this.refreshSlots();
+
   },
 
   changeWeek(event: WechatMiniprogram.TouchEvent) {
@@ -161,8 +160,7 @@ Page({
     if (booking || !date) return;
     const next = adjacentWeek(date, Number(event.currentTarget.dataset.step), today, lastDate);
     if (next) {
-      if (this.data.mode === 'PRIVATE') void this.selectDate(next);
-      else void this.refresh(next);
+      void this.refresh(next);
     }
   },
 
@@ -171,92 +169,10 @@ Page({
     if (day && !day.outside && !this.data.booking) goToAgendaDay(day.date, day.count);
   },
 
-  changeMode(event: WechatMiniprogram.TouchEvent) {
-    const mode = event.currentTarget.dataset.mode as BookingSelection['type'];
-    if (this.data.booking || this.data.mode === mode) return;
-    this.slotsRequest++;
-    this.setData({ mode });
-    if (mode === 'GROUP' && this.schedulePath !== weekPath(this.data.date)) void this.refresh(this.data.date);
-    else void this.selectDate(this.data.date);
-  },
-
-  avatarFailed(event: WechatMiniprogram.CustomEvent) {
-    const { index, url } = event.currentTarget.dataset;
-    if (this.data.coaches[index]?.avatarUrl === url) this.setData({ ['coaches[' + index + '].avatarUrl']: '' });
-  },
-  changeCoach(event: WechatMiniprogram.TouchEvent) {
-    const index = Number(event.currentTarget.dataset.index);
-    if (this.data.booking || this.data.coachIndex === index || !this.data.coaches[index]) return;
-    this.setData({ coachIndex: index });
-    void this.refreshSlots();
-  },
-
-  async refreshSlots() {
-    const coachPath = '/api/me/private-coaches';
-    if (!this.coachVersion || this.coachVersion !== readVersion(coachPath)) {
-      const seq = ++this.slotsRequest;
-      this.setData({ slotLoading: true,slotError: '' });
-      try {
-        const list = await api<Coach[]>(coachPath);
-        if (seq !== this.slotsRequest || this.data.mode !== 'PRIVATE') return;
-        const id = this.preferredCoachId || this.data.coaches[this.data.coachIndex]?.id;
-        this.preferredCoachId = '';
-        const coachIndex = Math.max(0,list.findIndex(row => row.id === id));
-        this.coachVersion = readVersion(coachPath);
-        this.setData({ coaches: list.map(c => ({ ...c,...coachIdentity(c.name,c.avatarKey) })),coachIndex,slotLoading: false });
-      } catch (error) {
-        if (seq === this.slotsRequest) this.setData({ slotLoading: false,slotError: errorMessage(error) });
-        return;
-      }
-    }
-    const coach = this.data.coaches[this.data.coachIndex];
-    const dates = this.data.dates.filter(day => day.date >= this.data.today && !day.outside);
-    const path = coach && dates.length ? '/api/coaches/' + encodeURIComponent(coach.id) +
-      '/slots?date=' + dates[0].date + '&days=' + dates.length + '&view=board' : '';
-    const sameWeek = path === this.slotsPath;
-    if (sameWeek && this.slotsVersion && this.slotsVersion === readVersion(path)) return;
-    const request = ++this.slotsRequest;
-    this.slotsPath = path;
-    if (!sameWeek || !this.slotsVersion) {
-      this.slotsVersion = 0;
-      this.setData({ privateDays: [], selectedRange: '', selectedStart: '', slotError: '', slotLoading: !!path && !hasFreshRead(path) });
-    } else if (this.data.slotError) this.setData({ slotError: '' });
-    if (!path) return;
-    try {
-      const board = await api<PrivateBoard>(path);
-      if (request !== this.slotsRequest || this.data.mode !== 'PRIVATE') return;
-      const privateDays = dates.map(day => ({
-        date: day.date, label: dateLabel(day.date) + ' · ' + day.weekday, ranges: privateTimeline(board,day.date)
-      }));
-      const range = privateDays.flatMap(day => day.ranges).find(item => item.startsAt === this.data.selectedRange);
-      const start = range?.starts.find(item => item.startsAt === this.data.selectedStart);
-      this.slotsVersion = readVersion(path);
-      this.setData({ privateDays, selectedRange: range?.startsAt ?? '', selectedStart: start?.startsAt ?? '', slotLoading: false });
-    } catch (error) {
-      if (request === this.slotsRequest) this.setData({ slotError: errorMessage(error), slotLoading: false });
-    }
-  },
-
-  toggleRange(event: WechatMiniprogram.TouchEvent) {
-    if (this.data.booking) return;
-    const startsAt = String(event.currentTarget.dataset.range);
-    this.setData({ selectedRange: this.data.selectedRange === startsAt ? '' : startsAt, selectedStart: '' });
-  },
-
-  chooseStart(event: WechatMiniprogram.TouchEvent) {
-    if (!this.data.booking) this.setData({ selectedStart: String(event.currentTarget.dataset.start) });
-  },
-
   openPlan(event: WechatMiniprogram.TouchEvent) {
     const course = this.data.groups.flatMap(day => day.lessons).find(row => row.id === event.currentTarget.dataset.id);
     if (!course || this.data.booking) return;
     this.setData({ detail: { heading: '训练计划', title: course.title, body: course.trainingPlan || '这节课暂未填写训练计划。' } });
-    this.syncTabOverlay();
-  },
-  openCoachIntro() {
-    const coach = this.data.coaches[this.data.coachIndex];
-    if (!coach || this.data.booking) return;
-    this.setData({ detail: { heading: '教练介绍', title: coach.label, body: coach.introduction || '这位教练暂未填写介绍。' } });
     this.syncTabOverlay();
   },
   closeDetail() {
@@ -270,21 +186,16 @@ Page({
     void this.startBooking({ type: 'GROUP', classSessionId: String(event.currentTarget.dataset.id) });
   },
 
-  bookPrivate(event: WechatMiniprogram.TouchEvent) {
-    const coach = this.data.coaches[this.data.coachIndex];
-    const { day, range, start, end } = event.currentTarget.dataset;
-    const slot = this.data.privateDays[Number(day)]?.ranges[Number(range)]?.starts[Number(start)]?.options[Number(end)];
-    if (!coach || !slot || slot.startsAt !== this.data.selectedStart) return;
-    void this.startBooking({ type: 'PRIVATE', coachId: coach.id, startsAt: slot.startsAt, endsAt: slot.endsAt });
-  },
-
   async startBooking(selection: BookingSelection) {
     if (this.data.booking || this.data.playerPrompt || this.data.confirmation || this.data.registrationPrompt) return;
     const sequence = ++this.quoteSequence;
     this.setData({ booking: true });
+    const course=selection.type==='GROUP'?this.data.groups.flatMap(d=>d.lessons).find(c=>c.id===selection.classSessionId):null;
+    if(!course){this.setData({booking:false});return;}
+    const year=localTimestamp(course.startsAt).slice(0,4);
     let family;
     try {
-      family = await familyContext();
+      family = await familyContext(year);
     } catch (error) {
       if (sequence === this.quoteSequence) wx.showToast({ title: errorMessage(error), icon: 'none' });
       return;
@@ -293,9 +204,8 @@ Page({
     }
     if (!this.visible || sequence !== this.quoteSequence) return;
     const eligible = family.players.filter(row => row.status === 'APPROVED');
-    const course = selection.type === 'GROUP' ? this.data.groups.flatMap(day => day.lessons).find(row => row.id === selection.classSessionId) : null;
     if (eligible.length > 1) {
-      this.setData({ playerPrompt: { selection, title: course?.title ?? '一对一训练', players: eligible } });
+      this.setData({ playerPrompt: { selection, title:course.title+' · '+(course.classKind==='SMALL'?'小班课':'大团课')+' · '+Number((course.points/60).toFixed(2))+' 小时', players:eligible.map(p=>({...p,funding:course.classKind==='LARGE'&&p.annual?'大团课全年畅用':(course.classKind==='SMALL'?'小班课':'大团课')+'可约 '+Number((((course.classKind==='SMALL'?p.hours?.small.available:p.hours?.large.available)??0)/60).toFixed(2))+' 小时'})) } });
       this.syncTabOverlay();
     } else if (eligible.length) {
       await this.book(selection, eligible[0]);
@@ -375,7 +285,10 @@ Page({
             this.setData({ confirmation: {
               playerId, playerName: player.name,
               selection, revision: quote.revision, title: quote.title, when: datetime(quote.startsAt) + '–' + time(quote.endsAt),
-              coach: coachLabel(quote.coachName), venue: quote.venue, points: quote.points, refundPoints: quote.refundPoints
+              coach: coachLabel(quote.coachName), venue: quote.venue, annual:!!quote.annual,usingPass:quote.source==='PASS',funding: quote.source==='PASS' ? quote.hourYear+' 大团课年卡 · 全年畅用' :
+                (quote.source==='SMALL'?'小班课':quote.hourYear+' 大团课')+' · 可约 '+Number(((quote.availableMinutes??0)/60).toFixed(2))+' 小时',
+              insufficient:quote.availableMinutes!=null && quote.availableMinutes<quote.points,
+              refund:quote.source==='PASS'?'':('按本课规则可退 '+Number((quote.refundPoints/60).toFixed(2))+' 小时。'), points: quote.points, refundPoints: quote.refundPoints
             } });
             this.syncTabOverlay();
           }
@@ -395,7 +308,7 @@ Page({
       }
       if (error instanceof RequestError && ['CHILD_PROFILE_REQUIRED', 'REGISTRATION_REQUIRED'].includes(error.code)) {
         invalidateRead('/api/me/registration', playerId);
-        invalidateRead('/api/me/players');
+        invalidateRead(this.familyPath);
         if (sequence === this.quoteSequence) this.promptRegistration(selection, error.code === 'REGISTRATION_REQUIRED' ? playerId : undefined);
       } else {
         wx.showToast({ title: errorMessage(error), icon: 'none', duration: 2500 });

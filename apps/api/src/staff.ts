@@ -1,7 +1,8 @@
+import { classKind,hoursPage,hoursSummary,summaries,postHours,trainingYear,passExists } from './training-hours.ts';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { ClassDraft, ClassPlan, CourseType, ManagedBooking, ManagedUser, MinuteWindow } from '../../../packages/shared/contracts.js';
+import type { ClassDraft, ClassPlan, CourseType, ManagedBooking, ManagedUser } from '../../../packages/shared/contracts.js';
 import { ApiError, bookingStatus, cancellationLeadMs, templateAllowsBooking } from './booking.ts';
 import type { bookingService } from './booking.ts';
 import { sessionRoster } from './class-coaches.ts';
@@ -15,7 +16,7 @@ import { roleSessions } from './role-session.ts';
 import { businessExport } from './business-export.ts';
 import { accountRoles, saveRoles } from './account-roles.ts';
 import { addCoach, coachDraft, listCoaches, updateCoach } from './staff-coaches.ts';
-import { pastTrainingSql, ledgerChoices, ledgerActions, ledgerInstruction, postLedgerEntry, readStaffAccount } from './staff-ledger.ts';
+import { pastTrainingSql, ledgerChoices } from './staff-ledger.ts';
 import type { staffSchedule } from './staff-schedule.ts';
 import { addDays, dateAt, venueDate, weekday } from './time.ts';
 import type { Authorize } from './wechat-auth.ts';
@@ -47,7 +48,7 @@ function classDraft(body: Record<string, unknown>): ClassDraft {
     venue: requiredText(body.venue, 50), date: dateInput(body.date),
     startMinute: integer(body.startMinute, 0, 1440 - duration, '课程须在同一天结束'),
     duration, capacity: integer(body.capacity, 1, 500, '容量须为 1 至 500 人'),
-    points: integer(body.points, 1, 100000, '所需积分须为 1 至 100000 的整数')
+    points: duration, classKind:classKind(body.classKind)
   };
 }
 
@@ -62,12 +63,6 @@ function classPlan(body: Record<string, unknown>): ClassPlan {
   const startMinutes = [...new Set(times.map(time => integer(time, 0, 1440 - draft.duration, '课程须在同一天结束')))]
     .sort((a, b) => a - b);
   return { ...draft, startMinute: days.length ? startMinutes[0] : draft.startMinute, weekdays: days, startMinutes };
-}
-
-function windowInput(input: unknown): MinuteWindow {
-  const row = object(input);
-  const start = integer(row.start, 0, 1439);
-  return { start, end: integer(row.end, start + 1, 1440, '结束时间须晚于开始时间') };
 }
 
 export function registerStaffRoutes(
@@ -127,8 +122,7 @@ export function registerStaffRoutes(
 
   function users(): ManagedUser[] {
     return db.prepare(`
-      SELECT u.id, c.name AS childName,
-        (SELECT COALESCE(SUM(l.delta), 0) FROM ledger l WHERE l.player_id = u.id) AS balance
+      SELECT u.id, c.name AS childName
       FROM players u LEFT JOIN children c ON c.player_id = u.id ORDER BY u.id = 'parent' DESC, u.id
     `).all() as unknown as ManagedUser[];
   }
@@ -289,41 +283,7 @@ export function registerStaffRoutes(
       if (body.status !== 'PUBLISHED' && body.status !== 'CLOSED') {
         throw new ApiError(400, 'VALIDATION_ERROR', '请选择班次状态');
       }
-      schedule.update(id, classDraft(body), body.status, actor(request));
-      return reply.code(204).send();
-    });
-    routes.get('/coaches/:id/hours', async request => {
-      const query = object(request.query);
-      const week = query.view === 'week';
-      const hours = schedule.hours(requiredText(object(request.params).id), dateInput(query.date), week ? 7 : 1);
-      return week ? hours : hours[0];
-    });
-    routes.put('/coaches/:id/hours', async (request, reply) => {
-      const id = requiredText(object(request.params).id);
-      const body = object(request.body);
-      const weekday = integer(body.weekday, 0, 6);
-      if (!Array.isArray(body.windows) || body.windows.length > 12) {
-        throw new ApiError(400, 'VALIDATION_ERROR', '请填写有效的每周开放时段');
-      }
-      const windows = body.windows.map(windowInput).sort((a, b) => a.start - b.start);
-      if (windows.some((window, index) => index > 0 && windows[index - 1].end > window.start)) {
-        throw new ApiError(400, 'VALIDATION_ERROR', '开放时段不能重叠');
-      }
-      schedule.saveHours(id, weekday, windows, actor(request));
-      return reply.code(204).send();
-    });
-    routes.post('/coaches/:id/exceptions', async request => {
-      const id = requiredText(object(request.params).id);
-      const body = object(request.body);
-      const date = dateInput(body.date);
-      const reason = requiredText(body.reason, 100);
-      const window = windowInput(body);
-      return safeWrite(requiredText(body.requestKey), 'COACH_BLOCK_CREATED', { id, date, window, reason },
-        () => schedule.block(id, date, window, reason, actor(request), clock().toISOString()));
-    });
-    routes.delete('/coaches/:id/exceptions/:exception', async (request, reply) => {
-      const params = object(request.params);
-      schedule.unblock(requiredText(params.id), requiredText(params.exception), actor(request));
+      schedule.update(id, classDraft(body), body.status, actor(request),body.expectedBookedCount===undefined?undefined:integer(body.expectedBookedCount,0,500));
       return reply.code(204).send();
     });
     routes.get('/users', async () => users());
@@ -350,7 +310,7 @@ export function registerStaffRoutes(
       const now = clock().toISOString();
       const { view, after } = object(request.query);
       if (view === 'choices') return ledgerChoices(db, null, now, after);
-      return db.prepare(pastTrainingSql + ' ORDER BY startsAt DESC, id').all(now, now);
+      return db.prepare(pastTrainingSql + ' ORDER BY startsAt DESC, id LIMIT 25').all(now);
     });
     routes.put('/parents/:id/jersey', async (request, reply) => {
       const number = jerseyNumberInput(object(request.body).number);
@@ -360,17 +320,21 @@ export function registerStaffRoutes(
     });
     routes.get('/parents/:id', async request => {
       const id = requiredText(object(request.params).id);
-      const [family] = searchParents(db, '', clock().toISOString(), undefined, undefined, id);
+      const [family] = searchParents(db, '', undefined, undefined, id);
       if (!family) throw new ApiError(404, 'NOT_FOUND', '找不到该队员，请返回名单重新选择');
-      return family;
+      return {...family,hours:hoursSummary(db,id,trainingYear(clock()),clock().toISOString())};
     });
     routes.get('/parents', async request => {
       const { q: query, status, profile } = object(request.query);
-      return searchParents(db, query === undefined || query === '' ? '' : requiredText(query, 50), clock().toISOString(), status, profile);
+      const now=clock().toISOString();
+      const rows=searchParents(db,query ? requiredText(query,50):'',status,profile);
+      const accounts=summaries(db,rows.map(p=>p.id),trainingYear(now),now);
+      return rows.map(p=>({...p,hours:accounts.get(p.id)}));
     });
     routes.get('/accounts/:id', async request => {
       const userId = requiredText(object(request.params).id);
-      return readStaffAccount(db, userId, clock().toISOString(),ledgerWindow(object(request.query)));
+      const identity=db.prepare(`SELECT name AS childName,jersey_number AS jerseyNumber,${passExists('children.player_id','?')} AS currentAnnual FROM children WHERE player_id=?`).get(trainingYear(clock()),userId);
+      return {...identity,...hoursPage(db,userId,integer(Number(object(request.query).year??trainingYear(clock())),2000,2100),clock().toISOString(),ledgerWindow(object(request.query)).before)};
     });
     routes.get('/accounts/:id/bookings', async request => {
       const userId = requiredText(object(request.params).id);
@@ -383,13 +347,8 @@ export function registerStaffRoutes(
       const userId = requiredText(object(request.params).id);
       requireUser(userId);
       const body = object(request.body);
-      const input = ledgerInstruction(body);
-      // Keep the stored fingerprint of Phase 2 top-ups so a retry across migration still returns its original entry.
-      const payload = input.source === 'OFFLINE_CREDIT'
-        ? { userId, points: input.delta, reason: input.reason, reference: input.reference }
-        : { userId, ...input };
-      return safeWrite(requiredText(body.requestKey), ledgerActions[input.source], payload,
-        () => postLedgerEntry(db, userId, input, actor(request), clock().toISOString()));
+      const {requestKey,...instruction}=body;
+      return safeWrite(requiredText(requestKey),'HOUR_ENTRY',{userId,...instruction},()=>postHours(db,userId,instruction,actor(request),clock().toISOString()));
     });
     routes.get('/bookings', async request => {
       const query = object(request.query);
@@ -399,12 +358,12 @@ export function registerStaffRoutes(
       const weekly = !pendingOnly && query.view === 'week';
       const start = weekly ? addDays(date, -((weekday(date) + 6) % 7)) : date;
       const rows = db.prepare(`
-        SELECT b.id, b.type, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, b.points, b.player_id AS userId,
+        SELECT b.id, b.type,b.hour_source AS source,b.hour_year AS hourYear, ${passExists('b.player_id',"CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)")} AS annual, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, b.points, b.player_id AS userId,
           b.starts_at AS startsAt, b.ends_at AS endsAt, b.refund_points AS refundPoints, child.name AS childName,
           EXISTS(SELECT 1 FROM audit_logs WHERE entity_id = b.id AND action = 'BOOKING_CREATED') AS staffCreated,
           EXISTS(SELECT 1 FROM audit_logs WHERE entity_id = b.id AND action = 'BOOKING_CANCELLED') AS staffCancelled
         FROM bookings b JOIN coaches c ON c.id = b.coach_id JOIN children child ON child.player_id = b.player_id
-        WHERE ${pendingOnly ? "b.status = 'CONFIRMED' AND b.approval_pending = 1 AND b.starts_at > ?" : 'b.starts_at >= ? AND b.starts_at < ?'}
+        WHERE b.hour_source IS NOT NULL AND ${pendingOnly ? "b.status = 'CONFIRMED' AND b.approval_pending = 1 AND b.starts_at > ?" : 'b.starts_at >= ? AND b.starts_at < ?'}
         ORDER BY b.starts_at, b.created_at
       `).all(...(pendingOnly ? [now] : [dateAt(start), dateAt(addDays(start, weekly ? 7 : 1))])) as unknown as
         (Omit<ManagedBooking, 'staffCreated' | 'staffCancelled' | 'canCancel' | 'canApprove'> &
@@ -413,8 +372,6 @@ export function registerStaffRoutes(
         canCancel: row.status === 'CONFIRMED' && Date.parse(row.startsAt) - Date.parse(now) >= cancellationLeadMs,
         canApprove: row.status === 'PENDING' && row.startsAt > now }));
     });
-    routes.get('/coaches/:id/slots', async request => booking.listSlots(requiredText(object(request.params).id),
-      dateInput(object(request.query).date)));
     routes.post('/bookings/quote', async request => {
       const body = object(request.body);
       const userId = requiredText(body.userId);

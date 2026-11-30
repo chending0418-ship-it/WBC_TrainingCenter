@@ -11,27 +11,27 @@ test('俱乐部历史训练可跨家庭关联扣分，重复提交只保留一�
   const db = openDatabase(':memory:');
   const app = createApp(db, now);
   t.after(() => app.close());
-  db.prepare(`INSERT INTO class_sessions (id, coach_id, title, venue, starts_at, ends_at, points, capacity)
-    VALUES ('previous','li','守备专项','训练场地 A',?,?,15,5)`).run(dateAt('2026-11-20', 600), dateAt('2026-11-20', 660));
+  db.prepare(`INSERT INTO class_sessions (id, coach_id, title, venue, starts_at, ends_at, points, capacity,class_kind)
+    VALUES ('previous','li','守备专项','训练场地 A',?,?,60,5,'SMALL')`).run(dateAt('2026-11-20', 600), dateAt('2026-11-20', 660));
   const web = '/wbctraining/admin/api';
   const login = await app.inject({ method: 'POST', url: web + '/session', payload: { password: 'wbc-demo-2026' } });
   const headers = { authorization: 'Bearer ' + login.json().token };
   const history = await app.inject({ url: web + '/past-training', headers });
-  assert.equal(history.json()[0].id, 'group:previous');
+  assert.equal(history.json()[0].id, 'previous');
   const ledger = web + '/accounts/parent/ledger';
-  const payload = { requestKey: 'historical', source: 'ADJUSTMENT', delta: -7, reason: '到场训练', trainingId: 'group:previous' };
+  const payload = { requestKey: 'historical', source:'SMALL',kind:'ADJUST',minutes:-30, reason: '到场训练', trainingId: 'previous' };
   assert.equal((await app.inject({ method: 'POST', url: ledger, headers, payload })).statusCode, 200);
   assert.equal((await app.inject({ method: 'POST', url: ledger, headers, payload })).statusCode, 200);
   assert.equal((await app.inject({ method: 'POST', url: ledger, headers, payload: { ...payload, trainingId: 'group:2026-11-24-strength', requestKey: 'future' } })).statusCode, 400);
   const parent = await app.inject({ method: 'POST', url: '/api/dev/session', payload: { profile: 'parent' } });
   const parentHeaders = { authorization: 'Bearer ' + parent.json().token };
-  const entries = (await app.inject({ url: '/api/me/account', headers: parentHeaders })).json().ledger;
-  assert.equal(entries.filter((row: { delta: number }) => row.delta === -7).length, 1);
+  const entries = (await app.inject({ url: '/api/me/account', headers: parentHeaders })).json().entries;
+  assert.equal(entries.filter((row: { delta: number }) => row.delta === -30).length, 1);
   assert.equal(entries[0].trainingTitle, '守备专项');
   assert.equal(entries[0].trainingStart, dateAt('2026-11-20', 600));
   const url = web + '/exports/deductions?format=csv';
   assert.equal((await app.inject({ url, headers: parentHeaders })).statusCode, 401);
-  assert.match((await app.inject({ url, headers })).body, /"7","人工调整 · 到场训练","守备专项","2026-11-20 10:00"/);
+  assert.match((await app.inject({ url, headers })).body, /"0.5","到场训练","守备专项"/);
 });
 
 test('单一教练按周只读查看自己的场次和名单，Web 撤销管理员后重新登录仅能进入家长端', async t => {
