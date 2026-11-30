@@ -202,6 +202,10 @@ export async function roleRequest<T>(role: SessionRole, path: string, method: Me
     if (role === 'PARENT' && path === '/api/bookings' && data && 'coachId' in data)
       invalidatePublicSlots(String(data.coachId), changedDate);
     if (role === 'ADMIN') {
+      if (path === '/api/admin/coaches/order') {
+        invalidatePublicRead('/api/public/coaches');
+        return;
+      }
       const coachChanged = /^\/api\/admin\/coaches(?:\/[^/]+)?$/.test(path);
       if (coachChanged) { invalidatePublicRead(demoCoachProfilesPath); invalidatePublicRead('/api/public/coaches'); }
       if (/^\/api\/admin\/(bookings|schedule|class-sessions|classes|class-templates|coaches)(?:\/|$)/.test(path)) {

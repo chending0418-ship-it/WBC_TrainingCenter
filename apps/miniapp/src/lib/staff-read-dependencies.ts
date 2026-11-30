@@ -32,6 +32,7 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
       return ['classes', 'schedule', 'class-templates', 'overview'].includes(resource) ||
         (resource === 'coaches' && readField === 'slots');
     case 'coaches':
+      if (id === 'order') return (resource === 'coaches' && !readId) || resource === 'context';
       if (field === 'hours' || field === 'exceptions') {
         return resource === 'coaches' && readId === id && (readField === 'hours' || readField === 'slots');
       }

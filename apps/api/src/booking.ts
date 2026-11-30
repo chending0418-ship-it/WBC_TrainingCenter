@@ -88,7 +88,7 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
   }
 
   function activeCoaches() {
-    return db.prepare('SELECT id, name, introduction FROM coaches WHERE enabled = 1 ORDER BY name,id').all() as unknown as Coach[];
+    return db.prepare('SELECT id, name, introduction FROM coaches WHERE enabled = 1 ORDER BY display_order,name,id').all() as unknown as Coach[];
   }
 
   function scheduleContext() {

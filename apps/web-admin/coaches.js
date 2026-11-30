@@ -2,15 +2,19 @@ import { box, buttons, confirmAction, field, html, link, select, submit, table, 
 
 function coachDraft(row) {return {name:row.name.trim(),introduction:(row.introduction || '').trim()};}
 export async function coaches(ctx) {
-  const rows=await ctx.api('/coaches');
+  return coachList(ctx, await ctx.api('/coaches'));
+}
+
+function coachList(ctx, rows) {
   const columns=['姓名','教练介绍','状态','操作'];
   const records=rows.map(row=>[row.name,row.introduction || '待补充',row.enabled?'已启用':'已停用',
     html`<div class="coach-row-actions">${link('编辑资料','editCoach',{id:row.id})}
     <button class="txt" type="button" data-toggle="${row.id}">${row.enabled?'停用':'启用'}</button></div>`]);
   const root = ctx.show(html`${title('教练管理', link('＋ 新增教练', 'editCoach', {}, 'wb'))}
-    ${box('教练名单', table(columns, records, '还没有教练。'))}`);
+    ${box('教练名单', table(columns, records, '还没有教练。'), rows.length > 1 ? html`<button type="button" class="wb outline" data-sort>调整展示顺序</button>` : '')}`);
   if (!root) return;
-  root.addEventListener('click', event => {
+  root.onclick = event => {
+    if (event.target.closest('[data-sort]')) return coachOrder(ctx, rows);
     const button = event.target.closest('button[data-toggle]');
     if (!button) return;
     const row = rows.find(item => item.id === button.dataset.toggle);
@@ -26,7 +30,44 @@ export async function coaches(ctx) {
       }
       if (ctx.active()) { ctx.notice(row.enabled ? '教练已停用' : '教练已启用'); ctx.refresh(); }
     });
-  });
+  };
+}
+
+function coachOrder(ctx, rows) {
+  const draft = rows.slice();
+  const expected = rows.map(c => c.id);
+  const root = ctx.show(html`${title('调整展示顺序')}<div data-order-list></div>
+    ${buttons(html`<button class="wb outline" type="button" data-cancel>取消</button>`,
+      html`<button class="wb" type="button" data-save disabled>保存顺序</button>`)}`);
+  if (!root) return;
+  const save = root.querySelector('[data-save]');
+  function draw() {
+    const records = draft.map((coach, i) => [i + 1, coach.name, coach.enabled ? '已启用' : '已停用',
+      html`<div class="coach-row-actions">
+        <button class="txt" type="button" aria-label="上移${coach.name}" data-index="${i}" data-step="-1" ${i === 0 ? 'disabled' : ''}>上移</button>
+        <button class="txt" type="button" aria-label="下移${coach.name}" data-index="${i}" data-step="1" ${i === draft.length - 1 ? 'disabled' : ''}>下移</button>
+      </div>`]);
+    root.querySelector('[data-order-list]').innerHTML = box('教练名单', table(['顺序','姓名','状态','调整顺序'], records)).value;
+    save.disabled = draft.every((coach, i) => coach.id === expected[i]);
+  }
+  draw();
+  root.onclick = event => {
+    if (event.target.closest('[data-cancel]')) return coachList(ctx, rows);
+    if (event.target.closest('[data-save]')) {
+      if (!save.disabled) ctx.perform(async () => {
+        await ctx.write('/coaches/order', 'PUT', { expected, order: draft.map(c => c.id) });
+        if (ctx.active()) { coachList(ctx, draft); ctx.notice('展示顺序已保存'); }
+      });
+      return;
+    }
+    const button = event.target.closest('button[data-step]');
+    if (!button || button.disabled) return;
+    const from = Number(button.dataset.index), step = Number(button.dataset.step), to = from + step;
+    [draft[from], draft[to]] = [draft[to], draft[from]];
+    draw();
+    const next = root.querySelector(`[data-index="${to}"][data-step="${step}"]`);
+    (next.disabled ? root.querySelector(`[data-index="${to}"][data-step="${-step}"]`) : next).focus();
+  };
 }
 
 export async function editCoach(ctx) {

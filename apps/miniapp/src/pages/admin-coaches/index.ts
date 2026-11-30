@@ -1,5 +1,5 @@
 import type { ManagedCoach } from '../../../../../packages/shared/contracts.js';
-import { errorMessage } from '../../lib/client';
+import { errorMessage, RequestError } from '../../lib/client';
 import { allowPage, readVersion } from '../../lib/session';
 import { confirmAction, staffApi, staffWrite } from '../../lib/staff';
 
@@ -7,13 +7,13 @@ type CoachEditor = {id:string;name:string;introduction:string;enabled:boolean};
 
 Page({
   data: {
-    authorized: false, loading: true, busy: false, error: '', saveError: '', coaches: [] as ManagedCoach[],editor:null as CoachEditor|null
+    authorized: false, loading: true, busy: false, error: '', saveError: '', sorting: false, orderChanged: false, draft: [] as ManagedCoach[], coaches: [] as ManagedCoach[],editor:null as CoachEditor|null
   },
   coachVersion:0,
   onShow() {
     const authorized = allowPage('ADMIN');
     this.setData({ authorized });
-    if (authorized && (!this.coachVersion || this.coachVersion !== readVersion('/api/admin/coaches'))) void this.load();
+    if (authorized && !this.data.sorting && (!this.coachVersion || this.coachVersion !== readVersion('/api/admin/coaches'))) void this.load();
   },
   async load() {
     this.setData({ loading: !this.coachVersion, error: '' });
@@ -25,6 +25,41 @@ Page({
       this.setData({ error: errorMessage(error) });
     } finally {
       this.setData({ loading: false });
+    }
+  },
+  beginSort() {
+    if (this.data.busy || this.data.coaches.length < 2) return;
+    this.setData({ sorting: true, orderChanged: false, draft: this.data.coaches.slice(), saveError: '' });
+  },
+  cancelSort() {
+    if (!this.data.busy) this.setData({ sorting: false, draft: [], saveError: '' });
+  },
+  move(event: WechatMiniprogram.TouchEvent) {
+    if (this.data.busy || !this.data.sorting) return;
+    const { index, step } = event.currentTarget.dataset;
+    const from = Number(index), to = from + Number(step);
+    const draft = this.data.draft.slice();
+    if (to < 0 || to >= draft.length) return;
+    [draft[from], draft[to]] = [draft[to], draft[from]];
+    this.setData({ draft, orderChanged: draft.some((c, i) => c.id !== this.data.coaches[i].id) });
+  },
+  async saveOrder() {
+    if (this.data.busy || !this.data.orderChanged || !this.data.sorting) return;
+    this.setData({ busy: true, saveError: '' });
+    try {
+      await staffApi('/coaches/order', 'PUT', {
+        expected: this.data.coaches.map(c => c.id), order: this.data.draft.map(c => c.id)
+      });
+      this.setData({ sorting: false, coaches: this.data.draft, draft: [] });
+      wx.showToast({ title: '展示顺序已保存', icon: 'none' });
+    } catch (error) {
+      this.setData({ saveError: errorMessage(error) });
+      if (error instanceof RequestError && error.code === 'COACH_ORDER_CHANGED') {
+        this.setData({ sorting: false, draft: [] });
+        await this.load();
+      }
+    } finally {
+      this.setData({ busy: false });
     }
   },
   edit(event: WechatMiniprogram.TouchEvent) {
