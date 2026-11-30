@@ -4,19 +4,18 @@ import { playerLinks } from './player-links.js';
 import { people, person, finance } from './people.js';
 import { schedule, newClass, classTable, classTemplates, classCoaches } from './schedule.js';
 import { coaches, editCoach, courseTypes } from './coaches.js';
-import { privateHours } from './private-hours.js';
 import { newBooking, bookingDay } from './admin-booking.js';
 import { registrations, bookings } from './reviews.js';
 
 import { announcements } from './announcements.js';
 
 const menu = [
-  ['dashboard', '工作台', 'schedule'], ['people', '队员档案', 'parents'], ['finance', '积分调整', 'points'],
+  ['dashboard', '工作台', 'schedule'], ['people', '队员档案', 'parents'], ['finance', '课时管理', 'points'],
   ['schedule', '排课管理', 'schedule'], ['coaches', '教练管理', 'coaches'], ['courseTypes', '课程类型', 'types'],
   ['registrations', '队员注册审核', 'types'], ['bookings', '预约管理', 'bookings'],
   ['playerLinks', '家长关联', 'parents'], ['roles', '用户管理', 'parents'], ['exportsPage', '信息导出', 'export'], ['announcements','公告管理','announcements']
 ];
-const pages = { announcements, playerLinks, exportsPage, roles, dashboard, people, person, finance, schedule, newClass, classTemplates, classCoaches, privateHours,
+const pages = { announcements, playerLinks, exportsPage, roles, dashboard, people, person, finance, schedule, newClass, classTemplates, classCoaches,
   coaches, editCoach, courseTypes, registrations, bookings, newBooking, bookingDay };
 const workspace = document.querySelector('#workspace');
 const identity = document.querySelector('.admin-label');
@@ -105,6 +104,8 @@ function invalidateAfterWrite(path, data) {
         name === 'account-roles' || (name === 'parents' && (!readId || readId === encodeURIComponent(data?.playerId)));
     } else if (resource === 'parents' && field === 'jersey') {
       affected = (name === 'parents' && (!readId || readId === id)) || name === 'player-search' || name === 'registrations';
+    } else if(resource==='accounts' && field==='ledger'){
+      affected=(name==='accounts' && readId===id)||(name==='parents' && (!readId||readId===id));
     } else if (resource === 'account-roles') {
       affected = name === 'account-roles' || name === 'guardian-search';
     } else {
@@ -184,9 +185,9 @@ async function dashboard(ctx) {
     (year(firstDay) !== year(lastDay) ? year(lastDay) + '年' : '') + monthDay(lastDay);
   ctx.show(html`${title('工作台', link('＋ 新增团课', 'newClass', { date: firstDay > today ? firstDay : today }, 'wb'))}
     <div class="section-head week-head"><h2>${range}</h2>${controls}</div>
-    <div class="summary-band"><div><small>团课班次</small><b>${groups.length}</b></div>
+    <div class="summary-band"><div><small>大团课班次</small><b>${groups.filter(row => row.classKind === 'LARGE').length}</b></div>
     <div><small>团课已占名额</small><b>${groups.reduce((n, row) => n + row.bookedCount, 0)}</b></div>
-    <div><small>已确认私教</small><b>${lessons.length - groups.length}</b></div></div>
+    <div><small>小班课班次</small><b>${groups.filter(row=>row.classKind==='SMALL').length}</b></div></div>
     ${box('周排课', lessons.length ? classTable(lessons, undefined, true) : empty('这周暂无排课'), link('查看周课表', 'schedule', { date: currentWeek ? today : firstDay }))}
     <div class="split equal">${task('队员注册审核', applications.total + ' 个待审核申请', 'registrations', '去审核', first ? '最早提交于 ' + datetime(first) : '暂无待审核申请')}
     ${task('预约审核', pending.total + ' 笔预约待确认', 'bookings', '去确认', pending.first ? '下一节课于 ' + datetime(pending.first) + ' 开始' : '暂无待确认预约', { view: 'pending' })}</div>`);
@@ -221,7 +222,7 @@ async function render() {
   const [requested, query] = location.hash.slice(1).split('?');
   const page = Object.hasOwn(pages, requested) ? requested : 'dashboard';
   const section = ({ person: 'people', newClass: 'schedule', classTemplates: 'schedule', classCoaches: 'schedule',
-    privateHours: 'schedule', editCoach: 'coaches', newBooking: 'bookings', bookingDay: 'bookings' })[page] || page;
+    editCoach: 'coaches', newBooking: 'bookings', bookingDay: 'bookings' })[page] || page;
   const sectionName = menu.find(([id]) => id === section)[1];
   identity.hidden = false;
   shell(section, sectionName);

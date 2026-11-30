@@ -31,7 +31,7 @@ Page({
       { page: 'admin-links', label: '家长关联', icon: 'parents' },
       { page: 'admin-export', label: '信息导出', icon: 'export' },
       { page: 'admin-roles', label: '用户管理', icon: 'permissions' },
-      { page: 'admin-points', label: '积分调整', icon: 'points' }
+      { page: 'admin-points', label: '课时管理', icon: 'points' }
     ]
   },
   request: 0,
@@ -76,9 +76,9 @@ Page({
       for (const row of classes) {
         if (row.type === 'GROUP') {
           if (!row.bookable) continue;
-          groupCount++;
+          if(row.classKind==='SMALL')privateCount++;else groupCount++;
           occupied += row.bookedCount;
-        } else privateCount++;
+        }
         const day = days.find(item => item.date === row.date);
         day?.lessons.push({ id: row.id, title: row.title, time: timeRange(row.startsAt, row.endsAt), venue: row.venue });
       }

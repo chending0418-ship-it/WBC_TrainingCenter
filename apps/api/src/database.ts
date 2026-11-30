@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { migrateHours } from './training-hours.ts';
 import { migratePlayers } from './player-migration.ts';
 import { addDays, dateAt, venueDate } from './time.ts';
 
@@ -34,6 +35,7 @@ export function openDatabase(path: string): DatabaseSync {
       PRAGMA user_version=22;`);
     });
   }
+  if (Number(db.prepare('PRAGMA user_version').get()?.user_version) < 23) migrateHours(db);
   return db;
 }
 
@@ -465,6 +467,12 @@ export function seedDemo(db: DatabaseSync, now: Date): void {
       db.prepare('INSERT OR IGNORE INTO players(id,legacy_parent_id) VALUES (?,?)').run(profile,profile);
       credit.run(profile, 320, now.toISOString());
     }
+    for (const id of ['parent','other-parent']) {
+      if (!db.prepare('SELECT 1 FROM hour_entries WHERE player_id=? LIMIT 1').get(id)) {
+        for (const source of ['LARGE','SMALL']) db.prepare(`INSERT INTO hour_entries(player_id,source,year,kind,delta,minutes,reason,created_at)
+          VALUES (?,?,?,'CREDIT',1200,1200,'演示课时',?)`).run(id,source,source==='SMALL'?0:Number(venueDate(now).slice(0,4)),now.toISOString());
+      }
+    }
     child.run('parent', '陈同学', '2016-08', 'MALE');
     child.run('other-parent', '张同学', '2017-03', 'FEMALE');
 
@@ -490,14 +498,14 @@ export function seedDemo(db: DatabaseSync, now: Date): void {
     `);
     const session = db.prepare(`
       INSERT OR IGNORE INTO class_sessions
-        (id, coach_id, title, venue, starts_at, ends_at, points, capacity)
-      VALUES (?, ?, ?, '训练室 A', ?, ?, ?, ?)
+        (id, coach_id, title, venue, starts_at, ends_at, points, capacity,class_kind)
+      VALUES (?, ?, ?, '训练室 A', ?, ?, ?, ?, ?)
     `);
     const today = venueDate(now);
     for (let i = 0; i < 30; i++) {
       const date = addDays(today, i);
-      session.run(date + '-strength', 'li', '力量基础', dateAt(date, 600), dateAt(date, 660), 40, 2);
-      session.run(date + '-stability', 'wang', '核心与稳定', dateAt(date, 1140), dateAt(date, 1200), 50, 8);
+      session.run(date + '-strength', 'li', '力量基础', dateAt(date, 600), dateAt(date, 660), 60, 2, 'SMALL');
+      session.run(date + '-stability', 'wang', '核心与稳定', dateAt(date, 1140), dateAt(date, 1200), 60, 8, 'LARGE');
     }
   });
 }

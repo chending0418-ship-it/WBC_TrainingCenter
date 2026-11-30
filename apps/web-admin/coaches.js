@@ -1,25 +1,12 @@
 import { box, buttons, confirmAction, field, html, link, select, submit, table, title } from './ui.js';
 
-const rates = [
-  { key: 'pointsPerSlot', minutes: 60, max: 25000 },
-  { key: 'points90', minutes: 90, max: 37500 },
-  { key: 'points120', minutes: 120, max: 50000 }
-];
-
-function coachDraft(row) {
-  return { name: row.name.trim(), introduction: (row.introduction || '').trim(), pointsPerSlot: Number(row.pointsPerSlot), points90: Number(row.points90),
-    points120: Number(row.points120), privateCourseTypeId: row.privateCourseTypeId || null };
-}
-
+function coachDraft(row) {return {name:row.name.trim(),introduction:(row.introduction || '').trim()};}
 export async function coaches(ctx) {
-  const [rows, types] = await Promise.all([ctx.api('/coaches'), ctx.api('/course-types')]);
-  const names = new Map(types.map(type => [type.id, type.name]));
-  const columns = ['姓名', '私教课程类型', ...rates.map(rate => rate.minutes + ' 分钟积分'), '状态', '操作'];
-  const records = rows.map(row => [row.name, names.get(row.privateCourseTypeId) || '一对一训练（默认）',
-    ...rates.map(rate => row[rate.key]), row.enabled ? '已启用' : '已停用',
-    html`<div class="coach-row-actions">${row.enabled ? link('查看开放时间', 'privateHours', { coach: row.id }) : ''}
-      ${link('编辑资料', 'editCoach', { id: row.id })}
-      <button class="txt" type="button" data-toggle="${row.id}">${row.enabled ? '停用' : '启用'}</button></div>`]);
+  const rows=await ctx.api('/coaches');
+  const columns=['姓名','教练介绍','状态','操作'];
+  const records=rows.map(row=>[row.name,row.introduction || '待补充',row.enabled?'已启用':'已停用',
+    html`<div class="coach-row-actions">${link('编辑资料','editCoach',{id:row.id})}
+    <button class="txt" type="button" data-toggle="${row.id}">${row.enabled?'停用':'启用'}</button></div>`]);
   const root = ctx.show(html`${title('教练管理', link('＋ 新增教练', 'editCoach', {}, 'wb'))}
     ${box('教练名单', table(columns, records, '还没有教练。'))}`);
   if (!root) return;
@@ -44,18 +31,14 @@ export async function coaches(ctx) {
 
 export async function editCoach(ctx) {
   const id = ctx.query.get('id');
-  const [types, row] = await Promise.all([ctx.api('/course-types'), id ? ctx.api('/coaches/' + encodeURIComponent(id)) : null]);
-  if (id && !row) throw Error('未找到这位教练。');
-  const choices = [['', '一对一训练（默认）'], ...types.filter(type => type.maxStudents === 1).map(type => [type.id, type.name])];
+  const row=id ? await ctx.api('/coaches/'+encodeURIComponent(id)) : null;
+  if(id&&!row)throw Error('未找到教练');
   const headline = row ? '编辑教练' : '新增教练';
   const root = ctx.show(html`${title(headline, link('返回教练管理', 'coaches'))}<form class="coach-edit-form">
     ${box('教练资料', html`<div class="form-grid form-pad">
       ${field('教练姓名', 'name', row?.name, { maxLength: 40 })}
-      ${select('私教课程类型', 'privateCourseTypeId', choices, row?.privateCourseTypeId || '')}
       <label class="w-field plan-field"><span>教练介绍（选填）</span><textarea name="introduction" rows="4" maxlength="500"
         placeholder="填写教练经历或擅长的训练项目">${row?.introduction}</textarea></label></div>`)}
-    ${box('私教积分', html`<div class="form-pad coach-price-inputs">${rates.map(({ key, minutes, max }) =>
-      field(minutes + ' 分钟积分', key, row?.[key], { type: 'number', min: 1, max }))}</div>`)}
     ${buttons(link('取消', 'coaches', {}, 'wb outline'), submit('保存教练'))}</form>`);
   if (!root) return;
   const form = root.querySelector('form');
@@ -90,7 +73,7 @@ function courseTypeEditor(ctx, type) {
       ${select('退还方式', 'refund', [['partial', '按比例退还'], ['full', '全额退还']], type?.refundPercent === 100 ? 'full' : 'partial')}
       <label class="w-field"><span>退还比例（%）</span><input type="number" name="refundPercent" min="0" max="99.99"
         step="0.01" value="${type?.refundPercent === 100 ? 0 : type?.refundPercent}" placeholder="不退还填 0" required></label></div>
-      <p class="quiet-text">${type ? '保存后，新排课使用新规则。已排课程和预约保留原规则。' : '取消预约时自动退回积分，小数部分舍去。'}</p></div>`)}
+      <p class="quiet-text">${type ? '保存后，新排课使用新规则。已排课程和预约保留原规则。' : '取消预约时按比例退回课时，精确到整分钟。'}</p></div>`)}
     ${buttons(link('取消', 'courseTypes', {}, 'wb outline'), submit('保存类型'))}</form>`);
   if (!root) return;
   const form = root.querySelector('form');

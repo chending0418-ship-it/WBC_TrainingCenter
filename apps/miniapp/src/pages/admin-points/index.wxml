@@ -1,90 +1,51 @@
-<page-meta page-style="{{original ? 'overflow:hidden' : ''}}" />
-<view wx:if="{{authorized}}" class="page-shell">
-  <text class="page-title" role="heading" aria-level="1">积分调整</text>
-  <view class="points-selector">
-    <view class="points-account"><text class="points-label">队员账户</text><text wx:if="{{users.length}}" class="row-name">{{users[0].label}}</text></view>
-    <button class="button quiet" bindtap="pickPlayer" disabled="{{busy || original}}" hover-class="press">{{users.length ? '更换队员' : '选择队员'}}</button>
+<wxs src="../../lib/hours.wxs" module="hr" />
+<view wx:if="{{authorized}}" class="page-shell finance-page">
+  <text class="page-title">{{original ? '撤销课时记录' : form ? modes[mode] : '课时管理'}}</text>
+  <view class="member-line {{form ? 'boxed' : ''}}" role="button" bindtap="pickPlayer" hover-class="press" aria-label="选择办理队员">
+    <text class="member-name">{{name || '选择办理队员'}}</text>
+    <image wx:if="{{currentAnnual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团课年卡" />
+    <text wx:if="{{jerseyNumber}}" class="jersey">#{{jerseyNumber}}</text>
+    <text class="change-player">{{form ? '' : (name ? '更换队员' : '选择队员')}}　›</text>
   </view>
-  <view wx:if="{{loading}}" class="message">正在查询积分账户…</view>
-  <view wx:elif="{{error}}" class="message">
-    <view>{{error}}</view><button class="button quiet" bindtap="load" hover-class="press">重新查询</button>
-  </view>
-  <block wx:elif="{{users.length}}">
-    <view class="details">当前可用积分 <text class="accent">{{balance}}</text></view>
-    <view wx:if="{{reservedPoints}}" class="muted">待确认预约预留 {{reservedPoints}} 积分</view>
-    <view class="review-tabs points-tabs">
-      <button size="mini" class="button {{source === 'OFFLINE_CREDIT' ? '' : 'quiet'}}" data-source="OFFLINE_CREDIT"
-        bindtap="setMode" disabled="{{busy}}" aria-pressed="{{source === 'OFFLINE_CREDIT'}}" hover-class="press">充值</button>
-      <button size="mini" class="button {{source === 'ADJUSTMENT' ? '' : 'quiet'}}" data-source="ADJUSTMENT"
-        bindtap="setMode" disabled="{{busy}}" aria-pressed="{{source === 'ADJUSTMENT'}}" hover-class="press">调整</button>
+  <view wx:if="{{error}}" class="message">{{error}}<button wx:if="{{id && !summary && !loading}}" class="button quiet row-action" bindtap="retry">重新读取</button></view>
+  <view wx:if="{{loading && !summary}}" class="muted">正在读取课时…</view>
+  <block wx:if="{{summary && !form}}">
+    <picker mode="date" fields="year" start="2000" end="2100" value="{{year}}-01-01" bindchange="selectYear">
+      <view class="finance-heading"><text>{{year}} 年大团课</text><text class="text-action">切换年度　⌄</text></view>
+    </picker>
+    <view wx:if="{{summary.annual}}" class="fund-card pass-fund">
+      <view class="fund-heading"><text>{{year}} 大团课年卡</text><text>{{year > todayYear ? '待生效' : year < todayYear ? '已到期' : '全年畅用'}}</text></view>
+      <view class="used-total">本年已用　<text>{{hr.h(summary.passUsed)}}</text> 小时</view>
+      <view class="muted">{{year}} 年 1 月 1 日至 12 月 31 日</view>
+      <view class="fund-foot">另购可约课时　{{hr.h(summary.large.available)}} 小时</view>
     </view>
-    <form bindsubmit="save">
-      <view wx:if="{{source === 'ADJUSTMENT'}}">
-        <view class="subheading">调整方向</view>
-        <view class="direction-options" aria-role="group" aria-label="调整方向">
-          <button size="mini" class="button direction-option {{direction === 1 ? '' : 'quiet'}}" data-direction="1" bindtap="setDirection"
-            disabled="{{busy}}" aria-pressed="{{direction === 1}}" hover-class="press">增加</button>
-          <button size="mini" class="button direction-option {{direction === -1 ? '' : 'quiet'}}" data-direction="-1" bindtap="setDirection"
-            disabled="{{busy}}" aria-pressed="{{direction === -1}}" hover-class="press">扣减</button>
-        </view>
-      </view>
-      <label class="form-field">
-        <text>{{source === 'OFFLINE_CREDIT' ? '充值积分' : '调整积分'}}（必填）</text>
-        <input class="field" type="number" maxlength="6" placeholder="例如 100" value="{{points}}" data-field="points" bindinput="changeField" disabled="{{busy}}" />
-      </label>
-      <picker wx:if="{{source === 'ADJUSTMENT' && direction === -1}}" range="{{training}}" range-key="label" value="{{trainingIndex}}" bindchange="selectTraining" disabled="{{busy}}">
-        <view class="picker"><text class="picker-label">关联历史训练（选填）</text><text class="picker-value">{{training[trainingIndex].label}}</text></view>
-      </picker>
-      <button wx:if="{{source === 'ADJUSTMENT' && direction === -1 && choiceNext.training !== null}}" class="button quiet row-action" size="mini"
-        bindtap="loadChoices" data-field="training" loading="{{choiceBusy.training}}" disabled="{{busy || choiceBusy.training}}">{{choiceNext.training ? '加载更早的历史训练' : '查询可关联历史训练'}}</button>
-      <picker wx:if="{{source === 'ADJUSTMENT'}}" range="{{bookings}}" range-key="label" value="{{bookingIndex}}" bindchange="selectBooking" disabled="{{busy}}">
-        <view class="picker"><text class="picker-label">关联预约</text><text class="picker-value">{{bookings[bookingIndex].label}}</text><view class="chevron" aria-hidden="true"></view></view>
-      </picker>
-      <button wx:if="{{source === 'ADJUSTMENT' && choiceNext.bookings !== null}}" class="button quiet row-action" size="mini"
-        bindtap="loadChoices" data-field="bookings" loading="{{choiceBusy.bookings}}" disabled="{{busy || choiceBusy.bookings}}">{{choiceNext.bookings ? '加载更早的预约' : '查询可关联预约'}}</button>
-      <label class="form-field">
-        <text>{{source === 'OFFLINE_CREDIT' ? '充值备注' : '调整原因'}}（必填）</text>
-        <input class="field" maxlength="100" placeholder="{{source === 'OFFLINE_CREDIT' ? '例如 线下收款' : '填写原因'}}" value="{{reason}}" data-field="reason" bindinput="changeField" disabled="{{busy}}" />
-      </label>
-      <label wx:if="{{source === 'ADJUSTMENT'}}" class="form-field">
-        <text>备注（选填）</text>
-        <input class="field" maxlength="100" placeholder="例如 DEMO-001" value="{{reference}}" data-field="reference" bindinput="changeField" disabled="{{busy}}" />
-      </label>
-      <view wx:if="{{saveError}}" class="form-error">{{saveError}}</view>
-      <view class="section-actions form-actions">
-        <button class="button" form-type="submit" loading="{{busy}}" disabled="{{busy}}" hover-class="press">{{action}}</button>
-      </view>
-    </form>
-    <view class="section-title" role="heading" aria-level="2">积分流水</view>
-    <view wx:if="{{!ledger.length}}" class="message">该账户暂无积分流水。</view>
-    <view wx:for="{{ledger}}" wx:key="id" class="list-row">
-      <view class="row-line"><text class="row-name">{{item.reason}}</text><text class="accent">{{item.deltaLabel}}</text></view>
-      <view class="muted">{{item.dateLabel}}{{item.operator ? ' · ' + item.operator : ''}}</view>
-      <view wx:if="{{item.reference}}" class="muted">{{item.reference}}</view>
-      <view wx:if="{{item.trainingLabel}}" class="muted">关联训练 {{item.trainingLabel}}</view>
-      <view wx:if="{{item.bookingLabel}}" class="muted">关联预约 {{item.bookingLabel}}</view>
-      <view wx:if="{{item.reversalId}}" class="muted">已撤销 · 流水 #{{item.reversalId}}</view>
-      <view wx:if="{{item.reversalOf}}" class="muted">原流水 #{{item.reversalOf}}</view>
-      <button wx:if="{{item.canReverse}}" class="button quiet row-action" bindtap="startReversal" data-id="{{item.id}}"
-        disabled="{{busy}}" aria-label="撤销流水 {{item.id}}" hover-class="press">撤销这笔记录</button>
-    </view>
-    <button wx:if="{{nextBefore}}" class="button quiet" bindtap="loadMore">更早的流水</button>
+    <view wx:else class="fund-card"><view class="fund-heading"><text>大团课课时</text><text>至 {{year}}.12.31</text></view>
+      <template is="metrics" data="{{account:summary.large}}" /></view>
+    <view class="finance-heading">小班课</view>
+    <view class="fund-card"><view class="fund-heading"><text>小班课课时</text><text>用完为止</text></view>
+      <template is="metrics" data="{{account:summary.small}}" /></view>
+    <view class="section-actions form-actions"><button class="button quiet" data-mode="3" bindtap="openForm">调整课时</button><button class="button" data-mode="0" bindtap="openForm">办理入账</button></view>
+    <view class="section-title">最近流水</view><view wx:if="{{!rows.length}}" class="muted">暂无课时记录</view>
+  <view wx:for="{{rows}}" wx:key="id" class="list-row"><view class="row-line"><text class="row-name">{{hr.action(item.kind)}} · {{hr.source(item.source)}}</text><text>{{item.kind === 'OPEN' ? '全年畅用' : (item.delta > 0 ? '+' : '') + hr.h(item.delta || item.minutes) + ' 小时'}}</text></view><view class="card-note">{{item.date}} · {{item.reason}}</view><button wx:if="{{item.undo}}" data-id="{{item.id}}" bindtap="reverse" class="button quiet row-action">撤销记录</button></view><button wx:if="{{next}}" class="button quiet" disabled="{{loading}}" bindtap="more">更早的流水</button>
   </block>
-  <view wx:if="{{original}}" class="undo-overlay">
-    <form class="undo-panel" bindsubmit="reverse" aria-role="dialog" aria-label="撤销这笔记录">
-      <view class="undo-title">撤销这笔记录？</view>
-      <view class="undo-record">
-        <text>{{users[userIndex].label}} · {{original.reason}}</text>
-        <text class="accent">{{original.deltaLabel}} 积分</text>
-        <text class="muted">{{original.dateLabel}} · 流水 #{{original.id}}</text>
-      </view>
-      <view class="undo-note">撤销后，可用积分将从 <text class="row-name">{{balance}}</text> 变为 <text class="row-name">{{balance - original.delta}}</text>。</view>
-      <label class="form-field"><text>撤销原因</text>
-        <input class="field" value="{{reversalReason}}" bindinput="changeReversalReason" maxlength="100" disabled="{{busy}}" placeholder="填写撤销原因" />
-      </label>
-      <view wx:if="{{reversalError}}" class="form-error">{{reversalError}}</view>
-      <view class="undo-actions"><button class="button quiet" bindtap="closeReversal" disabled="{{busy}}" hover-class="press">返回</button>
-        <button class="button" form-type="submit" disabled="{{busy || !reversalReason}}" loading="{{busy}}" hover-class="press">确认撤销</button></view>
-    </form>
-  </view>
+  <block wx:elif="{{summary && form}}">
+    <view class="finance-heading">{{original ? '撤销信息' : adjusting ? '调整信息' : '入账信息'}}</view>
+    <view class="fund-card">
+      <block wx:if="{{!original}}">
+        <picker disabled="{{busy}}" range="{{adjusting ? adjustments : credits}}" value="{{adjusting ? mode-3 : mode}}" bindchange="selectMode"><view class="picker"><text>办理项目</text><text>{{modes[mode]}}　⌄</text></view></picker>
+        <picker wx:if="{{mode !== 2 && mode !== 4}}" mode="date" fields="year" start="2000" end="2100" value="{{year}}-01-01" disabled="{{busy}}" bindchange="selectYear"><view class="picker"><text>适用年度</text><text>{{year}} 年　⌄</text></view></picker>
+        <label wx:if="{{mode}}" class="form-field">{{adjusting ? '调整小时数（扣减填负数）' : '购买小时数'}}<input class="field" type="text" placeholder="例如 1.5" value="{{amount}}" data-field="amount" bindinput="change"/></label>
+        <view class="muted">{{mode===2 || mode===4 ? '小班课课时用完为止。' : '有效期　'+year+'.01.01 — '+year+'.12.31'}}</view>
+      </block>
+      <block wx:if="{{!original && adjusting && amount < 0}}"><picker range="{{choices}}" range-key="label" bindchange="selectTraining"><view class="picker">关联训练 · {{choices[trainingIndex].label}}</view></picker>
+        <button wx:if="{{choiceNext !== null}}" class="button quiet" bindtap="trainings">查询历史训练</button></block>
+      <label class="form-field">{{original ? '撤销原因' : adjusting ? '调整原因' : '入账备注'}}<input class="field" maxlength="100" value="{{reason}}" data-field="reason" bindinput="change"/></label>
+    </view>
+    <view class="section-actions form-actions"><button class="button" loading="{{busy}}" disabled="{{busy}}" bindtap="save">{{original ? '确认撤销' : adjusting ? '确认调整' : mode===0 ? '确认开通' : '确认入账'}}</button></view>
+    <view wx:if="{{!original}}" class="finance-heading">办理后</view>
+    <view wx:if="{{!original}}" class="fund-card"><view class="preview-line"><text>办理队员</text><text>{{name}} {{jerseyNumber ? '#'+jerseyNumber : ''}}</text></view>
+      <view class="preview-line"><text>办理后</text><text>{{mode===0 ? year+' 年大团课全年畅用' : (mode===1 || mode===3 ? '大团课可约 '+hr.after(summary.large.available,amount) : '小班课可约 '+hr.after(summary.small.available,amount))+' 小时'}}</text></view></view>
+  </block>
 </view>
+<template name="metrics"><view class="hour-metrics"><view><text>可预约</text><text class="metric-number">{{hr.h(account.available)}} 小时</text></view><view><text>预约占用</text><text class="metric-number">{{hr.h(account.held)}} 小时</text></view><view><text>已用</text><text class="metric-number">{{hr.h(account.used)}} 小时</text></view></view>
+<view class="muted">剩余 {{hr.h(account.remaining)}} 小时，含预约占用</view></template>

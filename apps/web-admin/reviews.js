@@ -1,9 +1,9 @@
-import { addDays, monthDay, weekday, bookingLabels, box, buttons, coach, confirmAction, datetime, details, empty, field, gender, href,
+import { annualBadge, addDays, monthDay, weekday, bookingLabels, box, buttons, coach, confirmAction, datetime, details, empty, field, gender, href,
   html, link, maskedPhone, phoneTail, regLabels, stamp, table, tabs, time, title } from './ui.js';
 
 function selectableTable(columns, rows, selected, makeCells, blank) {
   const cells = rows.map(row => {
-    const choice = html`<button type="button" data-id="${row.id}" class="select-row" aria-pressed="${row.id === selected?.id}">${row.name}</button>`;
+    const choice = html`<button type="button" data-id="${row.id}" class="select-row" aria-pressed="${row.id === selected?.id}">${row.name}${annualBadge(row.annual)}</button>`;
     return [choice, ...makeCells(row)];
   });
   return table(columns, cells, blank);
@@ -72,17 +72,17 @@ export async function bookings(ctx, byWeek = ctx.query.get('view') !== 'pending'
   }
   const rows = entries.map(row => ({ ...row, name: row.childName }));
   const selected = rows.find(row => row.id === ctx.query.get('id')) || rows[0];
-  const family = selected ? (await ctx.api('/parents?q=' + encodeURIComponent(selected.userId))).find(p => p.id === selected.userId) : null;
+  const family = selected ? await ctx.api('/parents/'+encodeURIComponent(selected.userId)) : null;
   const statusLabel = row => row.status === 'PENDING' && !row.canApprove ? '已过期' : bookingLabels[row.status];
   const list = selectableTable(['队员', '课程', '开课时间', ...(byWeek ? ['状态'] : [])], rows, selected,
-    row => [(row.type === 'PRIVATE' ? '私教' : '团课') + ' · ' + row.title, datetime(row.startsAt), ...(byWeek ? [stamp(statusLabel(row))] : [])], byWeek ? '本周暂无预约' : '暂无预约申请');
+    row => [(row.source === 'SMALL' ? '小班课' : '大团课') + ' · ' + row.title, datetime(row.startsAt), ...(byWeek ? [stamp(statusLabel(row))] : [])], byWeek ? '本周暂无预约' : '暂无预约申请');
   const info = selected ? html`${details([
     ['课程', selected.title], ['开课时间', datetime(selected.startsAt) + '–' + time(selected.endsAt)],
     ['教练 / 训练场地', coach(selected.coachName) + ' · ' + selected.venue],
     ['队员资格', stamp(regLabels[family?.registrationStatus || 'UNREGISTERED'])],
-    [selected.canApprove ? '本次预留' : '课程积分', selected.points + ' 积分'], ['预约状态', stamp(statusLabel(selected))],
+    [selected.canApprove ? '本次预留' : '课程时长', Number((selected.points/60).toFixed(2)) + ' 小时'], ['预约状态', stamp(statusLabel(selected))],
     ...(byWeek ? [['预约来源', selected.staffCreated ? '管理员代约' : '家长预约']] : [])
-  ])}${selected.canApprove ? decision('确认后扣除已预留的 ' + selected.points + ' 积分。', '拒绝申请', '确认预约')
+  ])}${selected.canApprove ? decision('结课时结算已占用的 ' + Number((selected.points/60).toFixed(2)) + ' 小时。', '拒绝申请', '确认预约')
     : selected.canCancel ? html`<div class="decision">${buttons(html`<button type="button" class="wb outline" data-action="cancel">取消预约</button>`)}</div>` : ''}` : empty('暂无申请详情');
   const root = ctx.show(html`${title(byWeek ? '预约管理' : '预约审核', link('管理员代约', 'newBooking', { date }, 'wb'))}
     ${tabs([['待确认（' + pending.length + '）', href('bookings', { view: 'pending', date }), !byWeek], ['按周查看', href('bookingDay', { date }), byWeek]])}
@@ -103,8 +103,8 @@ export async function bookings(ctx, byWeek = ctx.query.get('view') !== 'pending'
       const cancel = button.dataset.action === 'cancel';
       const label = approve ? '确认预约' : cancel ? '取消预约' : '拒绝申请';
       const result = await confirmAction(label, selected.childName + ' · ' + selected.title + ' · ' + datetime(selected.startsAt) +
-        (approve ? '。确认后扣除 ' + selected.points + ' 积分。' : cancel ?
-          (selected.refundPoints ? '。取消将退回 ' + selected.refundPoints + ' 积分。' : '。取消不退积分。') : '。拒绝后将释放预留积分和名额。'), approve && selected.type === 'PRIVATE' ? '训练场地（如 3 号道）' : '');
+        (approve ? '。结课时结算 ' + Number((selected.points/60).toFixed(2)) + ' 小时。' : cancel ?
+          (selected.refundPoints ? '。取消将退回 ' + Number((selected.refundPoints/60).toFixed(2))+' 小时。' : '。退还 0 小时。') : '。拒绝后将释放占用课时和名额。'), approve && selected.type === 'PRIVATE' ? '训练场地（如 3 号道）' : '');
       if (!result || !ctx.active()) return;
       const path = '/bookings/' + encodeURIComponent(selected.id);
       if (cancel) await ctx.write(path, 'DELETE');

@@ -20,7 +20,7 @@ try {
 
   const result = isStaff ? await app.inject({
     method: 'POST', url: '/api/admin/accounts/parent/ledger', headers,
-    payload: { source: 'ADJUSTMENT', delta: -300, reason: '测试调减', requestKey: 'race-adjust' }
+    payload: { source:'SMALL',kind:'ADJUST',minutes:-1180, reason: '测试调减', requestKey: 'race-adjust' }
   }) : await app.inject({
     method: 'POST', url: '/api/bookings', headers,
     payload: { type: 'GROUP', classSessionId: today + '-strength', requestKey: 'race-book' }

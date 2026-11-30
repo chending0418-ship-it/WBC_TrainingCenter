@@ -22,5 +22,5 @@ export function timeRange(startsAt: string, endsAt: string): string {
 }
 
 export function cancellationRefundText(points: number): string {
-  return points > 0 ? '取消将退回 ' + points + ' 积分。' : '取消不退积分。';
+  return points > 0 ? '取消可退 ' + Number((points/60).toFixed(2)) + ' 小时。' : '按本课规则退还 0 小时。';
 }

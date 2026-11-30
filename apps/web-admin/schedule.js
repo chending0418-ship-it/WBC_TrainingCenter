@@ -1,4 +1,4 @@
-import { addDays, box, buttons, coach, confirmAction, details, field, filter, href, hours, html, link, monthDay,
+import { annualBadge, addDays, box, buttons, coach, confirmAction, details, field, filter, href, hours, html, link, monthDay,
   select, submit, table, title, weekday, weekdays, mondayOfWeek } from './ui.js';
 
 function assignedCoaches(row) {
@@ -11,11 +11,11 @@ export function classTable(classes, editDate, showDate = false) {
     const privateLesson = row.type === 'PRIVATE';
     const editable = !privateLesson && editDate && Date.parse(row.startsAt) > Date.now();
     const cell = editable ? html`${label} ${link('编辑班次', 'classCoaches', { date: editDate, id: row.id })}` : label;
-    const names = privateLesson ? row.childName : row.attendees.map(person => person.childName).join('、');
+    const names = privateLesson ? row.childName : row.attendees.map(person => html`<span>${person.childName}${annualBadge(person.annual)} </span>`);
     const name = row.title + (privateLesson || row.bookable ? '' : '（已停开）');
     const course = row.trainingPlan ? html`${name}<details><summary>训练计划</summary><div class="plan-text">${row.trainingPlan}</div></details>` : name;
     return [...(showDate ? [monthDay(row.date) + ' ' + weekdays[weekday(row.date)]] : []), hours(row), course, cell, row.venue,
-      privateLesson ? '1 / 1' : row.bookedCount + ' / ' + row.capacity, names || '暂无已确认队员', ...(editDate ? [Date.parse(row.startsAt) > Date.now()
+      privateLesson ? '1 / 1' : row.bookedCount + ' / ' + row.capacity, names?.length ? names : '暂无已确认队员', ...(editDate ? [Date.parse(row.startsAt) > Date.now()
         ? html`<button type="button" class="txt" data-delete="${row.id}">删除课程</button>` : '—'] : [])];
   }), '当天暂无课程');
 }
@@ -71,10 +71,10 @@ export async function schedule(ctx) {
     const lessons = classes.filter(row => row.date === day);
     return html`<div class="${day === date ? 'current' : ''}"><a class="cal-day" href="${dayUrl(day)}" aria-label="查看${monthDay(day)}排课">
       ${lessons.length ? lessons.map(row => html`<article><time>${hours(row)}</time><strong>${row.title}</strong>
-        <small>${coach(row.coachName)} · ${row.type === 'PRIVATE' ? '私教' : row.bookedCount + ' / ' + row.capacity + ' 人' + (row.bookable ? '' : ' · 已停开')}</small></article>`) : html`<span class="dash">—</span>`}</a></div>`;
+        <small>${coach(row.coachName)} · ${(row.classKind==='SMALL'?'小班课':'大团课')+' · '+row.bookedCount + ' / ' + row.capacity + ' 人' + (row.bookable ? '' : ' · 已停开')}</small></article>`) : html`<span class="dash">—</span>`}</a></div>`;
   });
   const duration = first.slice(0, 7) === days[6].slice(0, 7) ? Number(days[6].slice(8)) + '日' : monthDay(days[6]);
-  const root = ctx.show(html`${title('排课管理', buttons(link('私教时段', 'privateHours', { date, coach: selectedCoach }, 'wb outline'), link('周期模板', 'classTemplates', { date }, 'wb outline'), link('＋ 新增团课', 'newClass', { date }, 'wb')))}
+  const root = ctx.show(html`${title('排课管理', buttons(link('周期模板', 'classTemplates', { date }, 'wb outline'), link('＋ 新增团课', 'newClass', { date }, 'wb')))}
     <div class="tool-row"><b class="week-range">${monthDay(first)} — ${duration}</b>${buttons(
       link('上一周', 'schedule', { date: addDays(date, -7), coach: selectedCoach }, 'wb outline'),
       link('本周', 'schedule', { date: context.today, coach: selectedCoach }, 'wb outline'),
@@ -86,7 +86,7 @@ export async function schedule(ctx) {
   for (const button of root.querySelectorAll('[data-delete]')) button.onclick = () => ctx.perform(async () => {
     const row = classes.find(item => item.id === button.dataset.delete);
     const bookedCount = row.type === 'PRIVATE' ? 1 : row.bookedCount;
-    if (!await confirmAction('删除课程', row.title + ' · ' + row.date + ' ' + hours(row) + '。将取消 ' + bookedCount + ' 笔预约，已扣积分全额退回。')) return;
+    if (!await confirmAction('删除课程', row.title + ' · ' + row.date + ' ' + hours(row) + '。将取消 ' + bookedCount + ' 笔预约，已占课时全部释放。')) return;
     await ctx.write('/schedule/' + row.type + '/' + encodeURIComponent(row.id), 'DELETE', { startsAt: row.startsAt, bookedCount });
     if (ctx.active()) { ctx.notice('课程已删除'); ctx.refresh(); }
   });
@@ -110,7 +110,7 @@ export async function classTemplates(ctx) {
 
 function rowSettings(row) {
   return {
-    title: row.title, trainingPlan: row.trainingPlan, venue: row.venue, date: row.date, duration: row.duration, capacity: row.capacity, points: row.points,
+    title: row.title, trainingPlan: row.trainingPlan, venue: row.venue, date: row.date, duration: row.duration, capacity: row.capacity, classKind: row.classKind, points: row.duration,
     courseTypeId: row.courseTypeId ?? null, coachIds: assignedCoaches(row), coachId: row.coachId,
     startMinute: row.startMinute, startMinutes: row.startMinutes ?? [row.startMinute], weekdays: row.weekdays ?? [],
     ...(row.status ? { status: row.status } : { enabled: row.enabled })
@@ -126,7 +126,7 @@ function recurringFields(days, times) {
 }
 
 export async function newClass(ctx) {
-  const [context, types] = await Promise.all([ctx.api('/context'), ctx.api('/course-types', true)]);
+  const [context, types] = await Promise.all([ctx.api('/context'), ctx.api('/course-types')]);
   return classEditor(ctx, context, types, context.coaches);
 }
 
@@ -134,7 +134,7 @@ export async function classCoaches(ctx) {
   const templateId = ctx.query.get('template');
   const id = templateId || ctx.query.get('id');
   const path = templateId ? '/class-templates' : '/classes?date=' + encodeURIComponent(ctx.query.get('date'));
-  const [context, types, coaches, rows] = await Promise.all([ctx.api('/context'), ctx.api('/course-types', true), ctx.api('/coaches'), ctx.api(path)]);
+  const [context, types, coaches, rows] = await Promise.all([ctx.api('/context'), ctx.api('/course-types'), ctx.api('/coaches'), ctx.api(path)]);
   const row = rows.find(item => item.id === id);
   if (!row) throw Error('未找到这项排课，请返回排课管理。');
   const options = row.courseTypeId && !types.some(type => type.id === row.courseTypeId)
@@ -163,7 +163,7 @@ function classEditor(ctx, context, types, choices, row, path) {
       ${field(template ? '起始日期' : '开课日期', 'date', date, { type: 'date', min: template ? undefined : context.today, max: context.lastDate })}
       ${field('开始时间', 'start', minuteTime(row?.startMinute ?? 840), { type: 'time' })}
       ${field('时长（分钟）', 'duration', row?.duration ?? 60, { type: 'number', min: 1, max: 720 })}
-      ${field('所需积分', 'points', row?.points, { type: 'number', min: 1, max: 100000 })}
+      ${select('班型','classKind',[['LARGE','大团课'],['SMALL','小班课']],row?.classKind || 'LARGE')}
       ${!row ? select('重复', 'repeat', [['once', '仅本次'], ['weekly', '每周重复']], repeating ? 'weekly' : 'once') : ''}
       ${!row || template ? recurringFields(days, existing?.startMinutes ?? []) : ''}
       ${row ? select('状态', 'status', template ? [['on', '已启用'], ['off', '已停用']] : [['PUBLISHED', '已发布'], ['CLOSED', '已停开']],
@@ -206,7 +206,7 @@ function classEditor(ctx, context, types, choices, row, path) {
     }
     fields.start.setCustomValidity(startMinute + duration > 1440 ? '课程须在同一天结束。' : '');
     return { title: fields.title.value.trim(), trainingPlan: fields.trainingPlan.value.trim(), venue: fields.venue.value.trim(), date: fields.date.value, duration, capacity,
-      points: Number(fields.points.value), courseTypeId: fields.courseTypeId.value || null, coachIds, coachId: coachIds[0],
+      classKind:fields.classKind.value, points: Number(fields.duration.value), courseTypeId: fields.courseTypeId.value || null, coachIds, coachId: coachIds[0],
       startMinute, startMinutes, weekdays: weekly ? data.getAll('weekday').map(Number).sort() : [],
       ...(row ? (template ? { enabled } : { status: fields.status.value }) : {}) };
   }
@@ -227,7 +227,7 @@ function classEditor(ctx, context, types, choices, row, path) {
       ['时段', value.startMinutes.map(t => minuteTime(t) + '–' + minuteTime(t + value.duration)).join('、')],
       ['教练', value.coachIds.map(id => coach(choices.find(c => c.id === id).name)).join('、') || '—'],
       ...(row?.bookedCount ? [['已占名额', row.bookedCount + ' 人']] : []),
-      ['容量 / 积分', (value.capacity || '—') + ' 人 · ' + (value.points || '—') + ' 积分']
+      ['班型 / 容量',(value.classKind==='SMALL'?'小班课':'大团课')+' · '+value.capacity+' 人']
     ]).value;
   }
   form.oninput = form.onchange = update;
@@ -243,7 +243,7 @@ function classEditor(ctx, context, types, choices, row, path) {
       }
       if (JSON.stringify(value) !== JSON.stringify(existing)) {
         if ((template && row.enabled && !value.enabled) || (!template && row.status === 'PUBLISHED' && value.status === 'CLOSED')) {
-          if (!await confirmAction(template ? '停用模板' : '停开班次', template ? '将移除后续尚无预约且未单独调整的班次。' : row.title + ' · ' + hours(row))) return;
+          if (!await confirmAction(template ? '停用模板' : '停开班次', template ? '将移除后续尚无预约且未单独调整的班次。' : row.title + ' · ' + hours(row)+'。将取消 '+row.bookedCount+' 笔预约并释放全部占用课时。')) return;
         }
         const latest = (await ctx.api(path, true)).find(item => item.id === row.id);
         if (!ctx.active()) return;
@@ -252,7 +252,7 @@ function classEditor(ctx, context, types, choices, row, path) {
           ctx.refresh();
           return;
         }
-        await ctx.write((template ? '/class-templates/' : '/class-sessions/') + encodeURIComponent(row.id), 'PUT', value, template);
+        await ctx.write((template ? '/class-templates/' : '/class-sessions/') + encodeURIComponent(row.id), 'PUT',!template && value.status==='CLOSED'?{...value,expectedBookedCount:row.bookedCount}:value, template);
       }
       if (ctx.active()) { ctx.notice('排课已保存'); ctx.navigate(back, { date: template ? returnDate : value.date }); }
     });

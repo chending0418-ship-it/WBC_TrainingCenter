@@ -1,6 +1,6 @@
 import { html, title, box, buttons, options, select, submit, table, confirmAction } from './ui.js';
 
-const categories = [['players', '队员档案'], ['bookings', '预约历史'], ['deductions', '积分扣减明细']];
+const categories = [['players', '队员档案'], ['bookings', '预约历史'], ['deductions', '课时扣减明细']];
 export function exportsPage(ctx) {
   const root = ctx.show(html`${title('信息导出')}${box('导出业务记录', html`<form class="form-pad">
     ${select('数据类别', 'category', categories, 'players')}${select('文件格式', 'format', [['csv', 'CSV'], ['pdf', 'PDF']], 'csv')}

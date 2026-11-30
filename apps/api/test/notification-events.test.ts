@@ -173,11 +173,11 @@ test('通知与申请、扣分同一事务提交，入队失败后重试只生�
   assert.throws(() => booking.book('parent', group, 'retry', { staffActor: 'admin-a' }), /模拟写入失败/);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM registrations WHERE player_id='new-parent'").get()?.n, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bookings').get()?.n, 0);
-  assert.equal(booking.account('parent').balance, 320);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM hour_entries WHERE kind='HOLD'").get()?.n,0);
   db.exec('DROP TRIGGER force_failure');
   const result = booking.book('parent', group, 'retry', { staffActor: 'admin-a' });
   booking.book('parent', group, 'retry', { staffActor: 'admin-a' });
-  assert.equal(booking.account('parent').balance, 320 - result.points);
+  assert.equal(db.prepare("SELECT minutes FROM hour_entries WHERE booking_id=? AND kind='HOLD'").get(result.id)?.minutes,result.points);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM notification_outbox').get()?.n, 1);
 });
 
@@ -237,9 +237,10 @@ test('升级已有数据库时保留队员和历史预约，不补发升级前�
   previous.close();
   const migrated = openDatabase(path);
   try {
-    assert.equal(migrated.prepare('PRAGMA user_version').get()?.user_version, 22);
+    assert.equal(migrated.prepare('PRAGMA user_version').get()?.user_version, 23);
     assert.equal(migrated.prepare("SELECT status FROM registrations WHERE player_id='parent'").get()?.status, 'APPROVED');
-    assert.equal(bookingService(migrated, () => now).bookings('parent')[0].status, 'PENDING');
+    assert.deepEqual(bookingService(migrated, () => now).bookings('parent'),[]);
+    assert.equal(migrated.prepare("SELECT status FROM bookings WHERE id='old'").get()?.status,'CANCELLED');
     assert.equal(migrated.prepare('SELECT COUNT(*) AS n FROM notification_outbox').get()?.n, 0);
   } finally { migrated.close(); }
 });

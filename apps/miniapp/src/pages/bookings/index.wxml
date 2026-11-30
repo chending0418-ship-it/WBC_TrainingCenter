@@ -1,10 +1,11 @@
+<wxs src="../../lib/hours.wxs" module="hr" />
 <template name="bookingCard">
   <view class="lesson-card">
     <view class="review-time-line"><text class="card-time">{{item.hours}}</text><text class="card-state booking-state">{{item.label}}</text></view>
-    <view class="card-head"><text class="card-title">{{item.playerName ? item.playerName + ' · ' : ''}}{{item.title}}</text></view>
-    <view class="card-note">{{item.type === 'GROUP' ? '团课' : '私教'}} · {{item.coachLabel}} · {{item.venue}}</view>
-    <view class="card-footer">{{item.points}} 积分</view>
-    <view wx:if="{{item.status === 'CANCELLED' && item.refundPoints > 0}}" class="card-note">已退回 {{item.refundPoints}} 积分</view>
+    <view class="card-head"><text class="card-title">{{item.playerName}}<image wx:if="{{item.annual}}" src="/pages/admin/icons/annual-seal.svg" class="annual-seal" aria-label="大团课年卡" />{{item.playerName ? ' · ' : ''}}{{item.title}}</text></view>
+    <view class="card-note">{{hr.source(item.classKind || item.source)}} · {{item.coachLabel}} · {{item.venue}}</view>
+    <view class="card-footer">{{hr.h(item.points)}} 小时</view>
+    <view wx:if="{{item.status === 'CANCELLED' && item.refundPoints > 0}}" class="card-note">已退回 {{hr.h(item.refundPoints)}} 小时</view>
   </view>
 </template>
 

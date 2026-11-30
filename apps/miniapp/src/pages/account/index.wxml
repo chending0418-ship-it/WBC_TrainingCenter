@@ -1,19 +1,19 @@
+<wxs src="../../lib/hours.wxs" module="hr" />
 <view wx:if="{{authorized}}" class="page-shell parent-tab-page account-page">
   <view class="account-heading">
     <text class="page-title" role="heading" aria-level="1">我的账户</text>
   </view>
   <view class="account-heading account-section">
-    <text class="section-title" role="heading" aria-level="2">队员积分</text>
+    <text class="section-title" role="heading" aria-level="2">队员课时</text>
     <navigator class="account-action" url="/pages/family/index" hover-class="press">管理队员</navigator>
   </view>
   <view wx:if="{{error}}" class="message"><text>{{error}}</text><button class="button quiet" bindtap="refresh">重新查询</button></view>
-  <view wx:elif="{{!loaded}}" class="muted account-empty">正在查询积分…</view>
-  <view wx:elif="{{!wallets.length}}" class="account-panel account-empty">暂无队员积分。可在「管理队员」创建或关联队员。</view>
-  <view wx:else class="account-panel">
-    <view wx:for="{{wallets}}" wx:key="id" class="account-row wallet-row" data-id="{{item.id}}" bindtap="openWallet" aria-role="button" hover-class="press">
-      <view class="account-primary"><text class="wallet-name">{{item.title}}</text><text wx:if="{{item.jerseyNumber}}" class="jersey">#{{item.jerseyNumber}}</text></view>
-      <view class="wallet-value"><text class="wallet-number">{{item.available}}</text><text class="wallet-caption">可用积分</text></view>
-      <view class="account-chevron"></view>
+  <view wx:elif="{{!loaded}}" class="muted account-empty">正在查询课时…</view>
+  <view wx:elif="{{!wallets.length}}" class="account-panel account-empty">暂无队员课时。可在「管理队员」创建或关联队员。</view>
+  <view wx:else>
+    <view wx:for="{{wallets}}" wx:key="id" class="member-card {{item.hours.annual ? 'gold' : ''}}" data-id="{{item.id}}" bindtap="openWallet" role="button" hover-class="press">
+      <view class="member-head"><text class="wallet-name">{{item.title}}</text><text wx:if="{{item.jerseyNumber}}" class="jersey">#{{item.jerseyNumber}}</text><text wx:if="{{item.hours.annual}}" class="pass-label"><image class="pass-shield" src="/calendar/pass-shield.svg" /> {{item.hours.year}} 大团课年卡</text><text class="member-arrow">›</text></view>
+      <view class="member-buckets"><view>大团课<view><text class="hours-num">{{item.hours.annual ? '全年畅用' : hr.h(item.hours.large.available)}}</text>{{item.hours.annual ? '' : ' 小时可约'}}</view></view><view>小班课<view><text class="hours-num">{{hr.h(item.hours.small.available)}}</text> 小时可约</view></view></view>
     </view>
   </view>
   <view class="account-heading account-section"><text class="section-title" role="heading" aria-level="2">账户资料</text></view>

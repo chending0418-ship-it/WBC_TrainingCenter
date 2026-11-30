@@ -415,3 +415,12 @@ form > .form-field:first-child, .form-field.first-field, .lesson-card > .form-fi
 .field-hint { margin: -7px 0 16px; color: #66595c; font-size: 13px; line-height: 1.5; }
 .row-line > .row-name, .screen-heading > .page-title { min-width: 0; overflow-wrap: anywhere; }
 .admin-row-actions .deemphasized, .item-actions .deemphasized { color: #66595c; border-color: #dbd5d2; }
+
+.annual-check { display:inline-flex; vertical-align:middle; align-items:center; justify-content:center; margin:0 4px; width:16px; height:16px; border-radius:50%; background:#f7e4a6; color:#78530c; border:1px solid #a37520; box-sizing:border-box; font-size:12px; font-weight:750; line-height:1; }
+.hour-panel { padding:16px; margin:12px 0; background:#fff; border:1px solid #dfd5d2; border-radius:12px; }
+.hour-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; }
+.hour-row + .hour-row { border-top:1px solid #eee6e1; }
+.hour-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:12px; }
+.hour-metrics text { display:block; }
+
+.annual-seal{width:16px;height:16px;display:inline-block;vertical-align:middle;margin:0 4px;flex:none}

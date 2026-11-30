@@ -44,7 +44,7 @@ export function saveParentProfile(db: DatabaseSync, id: string, input: unknown) 
   });
 }
 
-export function searchParents(db: DatabaseSync, query: string, now: string, status: unknown, profile: unknown, id?: string): ManagedParent[] {
+export function searchParents(db: DatabaseSync, query: string, status: unknown, profile: unknown, id?: string): ManagedParent[] {
   const filter = status === undefined || status === '' ? '' : requiredText(status, 20);
   if (filter && !['APPROVED', 'PENDING', 'RETURNED', 'UNREGISTERED'].includes(filter)) {
     throw new ApiError(400, 'VALIDATION_ERROR', '请选择有效的注册状态');
@@ -55,10 +55,7 @@ export function searchParents(db: DatabaseSync, query: string, now: string, stat
   const profileCondition = profile === 'submitted' ? 'AND c.player_id IS NOT NULL'
     : profile === 'missing' ? 'AND c.player_id IS NULL' : '';
   const rows = db.prepare(`
-    SELECT u.id, c.name AS childName, c.jersey_number AS jerseyNumber, c.birth_month AS birthMonth, c.gender, p.name AS contactName, p.phone, r.status AS registrationStatus,
-      (SELECT COALESCE(SUM(b.points), 0) FROM bookings b WHERE b.player_id = u.id AND b.status = 'CONFIRMED'
-        AND b.approval_pending = 1 AND b.starts_at > ?) AS reservedPoints,
-      (SELECT COALESCE(SUM(l.delta), 0) FROM ledger l WHERE l.player_id = u.id) AS balance
+    SELECT u.id, c.name AS childName, c.jersey_number AS jerseyNumber, c.birth_month AS birthMonth, c.gender, p.name AS contactName, p.phone, r.status AS registrationStatus
     FROM (SELECT id,legacy_parent_id FROM players UNION ALL
       SELECT id,id FROM users WHERE NOT EXISTS (SELECT 1 FROM players WHERE legacy_parent_id=users.id)
         AND NOT EXISTS (SELECT 1 FROM parent_players WHERE parent_id=users.id AND status<>'REMOVED')
@@ -70,7 +67,7 @@ export function searchParents(db: DatabaseSync, query: string, now: string, stat
     WHERE ${id ? 'u.id=? AND' : ''} (? = '' OR coalesce(r.status, 'UNREGISTERED') = ?) ${profileCondition} AND (? = '' OR instr(lower(u.id), lower(?)) > 0 OR instr(lower(c.name), lower(?)) > 0
       OR instr(lower(p.name), lower(?)) > 0 OR instr(p.phone, ?) > 0 OR c.jersey_number = ?)
     ORDER BY u.id = 'parent' DESC, u.id LIMIT 50
-  `).all(now, ...(id ? [id] : []), filter, filter, query, query, query, query, query, query) as unknown as
+  `).all(...(id ? [id] : []), filter, filter, query, query, query, query, query, query) as unknown as
     (Omit<ManagedParent, 'contact' | 'child'> & { contactName: string | null; phone: string | null;
       birthMonth: NonNullable<ManagedParent['child']>['birthMonth']; gender: NonNullable<ManagedParent['child']>['gender'] })[];
   return rows.map(({ contactName, phone, birthMonth, gender, ...account }) => ({

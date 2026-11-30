@@ -43,7 +43,7 @@ function openCurrentHome(courseId?: string, notice?: NoticePage) {
   if (notice && active?.role === noticePages[notice].role) {
     if (notice === 'bookings') {
       reads.get(active)?.invalidate(key => parentReadAffected('/api/bookings', key.split('|')[0]));
-    } else reads.get(active)?.invalidate(key => key.split('|')[0] === noticePages[notice].read || (notice === 'child' && key === '/api/me/players'));
+    } else reads.get(active)?.invalidate(key => key.split('|')[0] === noticePages[notice].read || (notice === 'child' && key.split('?')[0] === '/api/me/players'));
     wx.reLaunch({ url: '/pages/' + notice + '/index' + (notice === 'admin-bookings' ? '?pending=1' : '') });
     return;
   }
@@ -130,8 +130,12 @@ export function switchRole() {
 
 const reads = new WeakMap<RoleSession, ReadCache>();
 
-export async function familyContext() {
-  const { players } = await roleRequest<{ players: FamilyPlayer[] }>('PARENT', '/api/me/players');
+export function familyPlayersPath(year?: string) {
+  return '/api/me/players' + (year ? '?year=' + year : '');
+}
+
+export async function familyContext(year?: string) {
+  const { players } = await roleRequest<{ players: FamilyPlayer[] }>('PARENT', familyPlayersPath(year));
   return { players, available: players.filter(row => row.status === 'APPROVED' || row.kind === 'CREATE') };
 }
 
@@ -158,7 +162,7 @@ function parentReadAffected(write: string, read: string, data?: object, changedD
   if (write.startsWith('/api/me/announcements/')) return read.startsWith('/api/me/announcements');
   if (write === '/api/bookings' || write.startsWith('/api/me/bookings/')) {
     const [resource, query] = read.split('?');
-    if (['/api/me/bookings','/api/me/account','/api/me/wallets'].includes(resource)) return true;
+    if (['/api/me/bookings','/api/me/account','/api/me/wallets','/api/me/players'].includes(resource)) return true;
     if (data && 'type' in data && data.type === 'GROUP') {
       return resource === '/api/schedule' && (!changedDate || !query?.startsWith('week=') || query === 'week=' + mondayOfWeek(changedDate));
     }
@@ -194,16 +198,17 @@ export async function roleRequest<T>(role: SessionRole, path: string, method: Me
       if (owner !== undefined && owner !== playerId && !resource.startsWith('/api/schedule') && !['/api/me/players','/api/me/player-links','/api/me/contact','/api/me/contact-profile'].includes(path)) return false;
       return parentReadAffected(path,resource,data,changedDate);
     });
+    if (role==='PARENT' && path==='/api/bookings')invalidatePublicRead(publicSchedulePath);
     if (role === 'PARENT' && path === '/api/bookings' && data && 'coachId' in data)
       invalidatePublicSlots(String(data.coachId), changedDate);
     if (role === 'ADMIN') {
       const coachChanged = /^\/api\/admin\/coaches(?:\/[^/]+)?$/.test(path);
-      if (coachChanged) { invalidatePublicRead(demoCoachProfilesPath); invalidatePublicRead('/api/public/private-coaches'); }
+      if (coachChanged) { invalidatePublicRead(demoCoachProfilesPath); invalidatePublicRead('/api/public/coaches'); }
       if (/^\/api\/admin\/(bookings|schedule|class-sessions|classes|class-templates|coaches)(?:\/|$)/.test(path)) {
         const coach = /^\/api\/admin\/coaches\/([^/]+)/.exec(path)?.[1];
         invalidatePublicSlots(coach, changedDate);
       }
-      if (coachChanged || /^\/api\/admin\/(classes|class-sessions|class-templates)(?:\/|$)/.test(path))
+      if (coachChanged || /^\/api\/admin\/(bookings|schedule|classes|class-sessions|class-templates)(?:\/|$)/.test(path))
         invalidatePublicRead(publicSchedulePath);
     }
   };
@@ -219,7 +224,7 @@ export async function roleRequest<T>(role: SessionRole, path: string, method: Me
   } catch (error) {
     if (mutation && (!(error instanceof RequestError) || error.status !== 400)) invalidateAffected();
     if (error instanceof RequestError && error.code === 'PLAYER_ACCESS_DENIED') {
-      cache.invalidate(key => key === '/api/me/players' || key.endsWith('|' + playerId));
+      cache.invalidate(key => key.split('?')[0] === '/api/me/players' || key.endsWith('|' + playerId));
     }
     if (error instanceof RequestError && error.status === 401 && session === active && session !== switchingFrom) {
       active = undefined;

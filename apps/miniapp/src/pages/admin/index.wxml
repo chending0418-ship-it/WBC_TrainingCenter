@@ -9,9 +9,9 @@
     </view>
   </view>
   <view class="overview">
-    <view class="metric"><text>团课班次</text><text>{{loading || error ? '—' : groupCount}}</text></view>
+    <view class="metric"><text>大团课班次</text><text>{{loading || error ? '—' : groupCount}}</text></view>
     <view class="metric"><text>团课已占名额</text><text>{{loading || error ? '—' : occupied}}</text></view>
-    <view class="metric"><text>已确认私教</text><text>{{loading || error ? '—' : privateCount}}</text></view>
+    <view class="metric"><text>小班课班次</text><text>{{loading || error ? '—' : privateCount}}</text></view>
   </view>
   <view wx:if="{{error}}" class="message">
     <view>周统计更新失败。{{error}}</view>

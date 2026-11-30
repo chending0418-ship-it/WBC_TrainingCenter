@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { ClassDraft, ClassPlan, ClassStatus, CoachHours, ManagedClass, ManagedLesson, ManagedTemplate, MinuteWindow } from '../../../packages/shared/contracts.js';
+import type { ClassDraft, ClassPlan, ClassStatus, ManagedClass, ManagedLesson, ManagedTemplate } from '../../../packages/shared/contracts.js';
 import { ApiError, templateAllowsBooking } from './booking.ts';
 import { assignedCoaches, saveExtras, sessionRoster, templateRoster } from './class-coaches.ts';
 import { audit, transaction } from './database.ts';
-import { addDays, covers, dateAt, minuteOfDay, venueDate, weekday } from './time.ts';
+import { addDays, dateAt, minuteOfDay, venueDate, weekday } from './time.ts';
 
 type StoredOccurrence = Omit<ManagedClass, 'date' | 'startMinute' | 'duration' | 'attendees' | 'bookable' | 'coachIds'> & { bookable: number; coachIds: string };
 
-export function staffSchedule(db: DatabaseSync, clock: () => Date) {
+export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClosure:(classId:string,expectedCount:number|undefined,actor:string,now:string)=>void) {
   function requireCoach(coachId: string, active = false) {
     const coach = db.prepare('SELECT enabled FROM coaches WHERE id = ?').get(coachId);
     if (!coach) {
@@ -30,19 +30,14 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
     return !!db.prepare(`
       SELECT 1 FROM class_coach_assignments a JOIN class_sessions s ON s.id = a.class_id
       WHERE a.coach_id = ? AND s.status = 'PUBLISHED' AND s.starts_at < ? AND s.ends_at > ? AND s.id <> ?
-      UNION ALL
-      SELECT 1 FROM bookings WHERE coach_id = ? AND type = 'PRIVATE' AND status = 'CONFIRMED'
-        AND starts_at < ? AND ends_at > ?
-      UNION ALL
-      SELECT 1 FROM coach_exceptions WHERE coach_id = ? AND starts_at < ? AND ends_at > ?
       LIMIT 1
-    `).get(coachId, endsAt, startsAt, exclude, coachId, endsAt, startsAt, coachId, endsAt, startsAt);
+    `).get(coachId, endsAt, startsAt, exclude);
   }
 
   function list(firstDate: string, days = 1): ManagedClass[] {
     const rows = db.prepare(`
       SELECT s.id, s.coach_id AS coachId, ${sessionRoster.ids} AS coachIds, ${sessionRoster.names} AS coachName, s.title, s.training_plan AS trainingPlan, s.venue,
-        s.starts_at AS startsAt, s.ends_at AS endsAt, s.points, s.capacity, s.status,
+        s.starts_at AS startsAt, s.ends_at AS endsAt, s.points, s.class_kind AS classKind, s.capacity, s.status,
         s.course_type_id AS courseTypeId, t.name AS courseTypeName, t.max_students AS courseTypeMaxStudents,
         (s.status = 'PUBLISHED' AND ${sessionRoster.enabled} AND ${templateAllowsBooking}) AS bookable,
         (SELECT COUNT(*) FROM bookings b WHERE b.class_id = s.id AND b.status = 'CONFIRMED') AS bookedCount
@@ -52,7 +47,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
       ORDER BY s.starts_at, s.title
     `).all(dateAt(firstDate), dateAt(addDays(firstDate, days))) as unknown as StoredOccurrence[];
     const attendees = db.prepare(`
-      SELECT b.player_id AS userId, c.name AS childName FROM bookings b
+      SELECT b.player_id AS userId, c.name AS childName, EXISTS(SELECT 1 FROM annual_passes p WHERE p.player_id=b.player_id AND p.year=CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)) AS annual FROM bookings b
       JOIN children c ON c.player_id = b.player_id WHERE b.class_id = ? AND b.status = 'CONFIRMED' AND b.approval_pending = 0
       ORDER BY b.created_at
     `);
@@ -60,21 +55,13 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
       const date = venueDate(row.startsAt);
       const startMinute = minuteOfDay(row.startsAt, date);
       return { ...row, coachIds: JSON.parse(row.coachIds), date, startMinute, duration: minuteOfDay(row.endsAt, date) - startMinute, bookable: !!row.bookable,
-        attendees: attendees.all(row.id) as ManagedClass['attendees'] };
+        attendees: attendees.all(row.id) as unknown as ManagedClass['attendees'] };
     });
   }
 
   function lessons(firstDate: string, days: number): ManagedLesson[] {
     const groups = list(firstDate, days).map(row => ({ ...row, type: 'GROUP' as const }));
-    const privateLessons = db.prepare(`
-      SELECT 'PRIVATE' AS type, b.id, b.title, b.venue, b.coach_id AS coachId, c.name AS coachName,
-        b.starts_at AS startsAt, b.ends_at AS endsAt, child.name AS childName
-      FROM bookings b JOIN coaches c ON c.id = b.coach_id JOIN children child ON child.player_id = b.player_id
-      WHERE b.type = 'PRIVATE' AND b.status = 'CONFIRMED' AND b.approval_pending = 0
-        AND b.starts_at >= ? AND b.starts_at < ? ORDER BY b.starts_at, b.id
-    `).all(dateAt(firstDate), dateAt(addDays(firstDate, days))) as unknown as Omit<Extract<ManagedLesson, { type: 'PRIVATE' }>, 'date'>[];
-    return [...groups, ...privateLessons.map(row => ({ ...row, date: venueDate(row.startsAt) }))]
-      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    return groups;
   }
 
   function requireFuture(startsAt: string, now: string) {
@@ -86,9 +73,9 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
   function insertClass(draft: ClassDraft, startsAt: string, endsAt: string): string {
     const id = randomUUID();
     db.prepare(`
-      INSERT INTO class_sessions (id, coach_id, title, venue, starts_at, ends_at, points, capacity, course_type_id, training_plan)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, draft.coachId, draft.title, draft.venue, startsAt, endsAt, draft.points, draft.capacity, draft.courseTypeId ?? null, draft.trainingPlan ?? '');
+      INSERT INTO class_sessions (id, coach_id, title, venue, starts_at, ends_at, points, capacity, course_type_id, training_plan,class_kind)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, draft.coachId, draft.title, draft.venue, startsAt, endsAt, draft.points, draft.capacity, draft.courseTypeId ?? null, draft.trainingPlan ?? '',draft.classKind!);
     saveExtras(db, 'class', id, assignedCoaches(draft));
     return id;
   }
@@ -125,7 +112,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
       const startsAt = dateAt(plan.date, plan.startMinute);
       requireFuture(startsAt, now);
       const endsAt = dateAt(plan.date, plan.startMinute + plan.duration);
-      if (coachIds.some(id => conflict(id, startsAt, endsAt))) throw new ApiError(409, 'SCHEDULE_CONFLICT', '该教练已有课程、私教预约或停用时段');
+      if (coachIds.some(id => conflict(id, startsAt, endsAt))) throw new ApiError(409, 'SCHEDULE_CONFLICT', '该教练在此时段已有课程');
       const id = insertClass(plan, startsAt, endsAt);
       audit(db, actor, 'CLASS_CREATED', id, now);
       return { count: 1 };
@@ -138,10 +125,10 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
     const id = randomUUID();
     db.prepare(`
       INSERT INTO class_templates (id, coach_id, title, venue, first_date, weekdays, start_minutes,
-        duration, capacity, points, course_type_id, training_plan)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        duration, capacity, points, course_type_id, training_plan,class_kind)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(id, plan.coachId, plan.title, plan.venue, plan.date, JSON.stringify(plan.weekdays),
-      JSON.stringify(plan.startMinutes), plan.duration, plan.capacity, plan.points, plan.courseTypeId ?? null, plan.trainingPlan ?? '');
+      JSON.stringify(plan.startMinutes), plan.duration, plan.capacity, plan.points, plan.courseTypeId ?? null, plan.trainingPlan ?? '',plan.classKind!);
     saveExtras(db, 'template', id, coachIds);
     const count = materialize(id, plan, now, true);
     if (!count) throw new ApiError(400, 'VALIDATION_ERROR', '未来 30 天内没有符合重复规则的开课日期');
@@ -152,10 +139,10 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
   function templates(activeOnly = false): ManagedTemplate[] {
     const plans = db.prepare(`
       SELECT t.id, t.coach_id AS coachId, ${templateRoster.ids} AS coachIds, ${templateRoster.names} AS coachName, t.title, t.training_plan AS trainingPlan, t.venue, t.first_date AS date, t.enabled,
-        t.weekdays, t.start_minutes AS startMinutes, t.duration, t.capacity, t.points, t.course_type_id AS courseTypeId,
+        t.weekdays, t.start_minutes AS startMinutes, t.duration, t.capacity, t.points,t.class_kind AS classKind, t.course_type_id AS courseTypeId,
         ct.name AS courseTypeName, ct.max_students AS courseTypeMaxStudents
       FROM class_templates t LEFT JOIN course_types ct ON ct.id = t.course_type_id
-      WHERE ? = 0 OR (t.enabled = 1 AND ${templateRoster.enabled}) ORDER BY t.enabled DESC, t.rowid
+      WHERE t.class_kind IS NOT NULL AND (? = 0 OR (t.enabled = 1 AND ${templateRoster.enabled})) ORDER BY t.enabled DESC, t.rowid
     `).all(Number(activeOnly)) as unknown as
       (Omit<ManagedTemplate, 'weekdays' | 'startMinutes' | 'enabled' | 'startMinute' | 'coachIds'> &
       { coachIds: string; weekdays: string; startMinutes: string; enabled: number })[];
@@ -168,7 +155,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
   function reviseTemplate(id: string, plan: ClassPlan, enabled: boolean, actor: string, now: string) {
     const current = db.prepare(`
       SELECT t.course_type_id AS courseTypeId, t.training_plan AS trainingPlan, ${templateRoster.ids} AS coachIds
-      FROM class_templates t WHERE t.id = ?
+      FROM class_templates t WHERE t.id = ? AND t.class_kind IS NOT NULL
     `).get(id);
     if (!current) {
       throw new ApiError(404, 'NOT_FOUND', '未找到该排课模板');
@@ -193,9 +180,9 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
     }
     db.prepare(`
       UPDATE class_templates SET coach_id = ?, title = ?, venue = ?, first_date = ?, weekdays = ?, start_minutes = ?,
-        duration = ?, capacity = ?, points = ?, course_type_id = ?, training_plan = ?, enabled = ? WHERE id = ?
+        duration = ?, capacity = ?, points = ?, course_type_id = ?, training_plan = ?, class_kind=?, enabled = ? WHERE id = ?
     `).run(plan.coachId, plan.title, plan.venue, plan.date, JSON.stringify(plan.weekdays), JSON.stringify(plan.startMinutes),
-      plan.duration, plan.capacity, plan.points, plan.courseTypeId ?? null, trainingPlan, Number(enabled), id);
+      plan.duration, plan.capacity, plan.points, plan.courseTypeId ?? null, trainingPlan, plan.classKind!, Number(enabled), id);
     saveExtras(db, 'template', id, coachIds);
     const count = enabled ? materialize(id, { ...plan, coachIds, trainingPlan }, now, true) : 0;
     audit(db, actor, enabled ? 'TEMPLATE_UPDATED' : 'TEMPLATE_PAUSED', id, now);
@@ -208,7 +195,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
     });
   }
 
-  function update(id: string, draft: ClassDraft, status: ClassStatus, actor: string) {
+  function update(id: string, draft: ClassDraft, status: ClassStatus, actor: string,expectedCount?:number) {
     transaction(db, () => {
       const now = clock().toISOString();
       const current = db.prepare(`
@@ -225,12 +212,12 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
       if (Number(current.booked) > draft.capacity) {
         throw new ApiError(409, 'CAPACITY_BELOW_BOOKINGS', '容量不能低于已预约人数');
       }
+      if(current.booked && (current.class_kind!==draft.classKind || Number(current.points)!==draft.duration || (current.class_kind==='LARGE' && venueDate(String(current.starts_at)).slice(0,4)!==draft.date.slice(0,4))))
+        throw new ApiError(409,'BOOKED_TERMS','已有预约，变更班型、时长或年度请先取消原班次并重新排课');
       const existingTypeId = current.course_type_id as string | null;
       const courseTypeId = draft.courseTypeId === undefined ? existingTypeId : draft.courseTypeId;
       validateCourseCapacity(courseTypeId, draft.capacity, coachIds.length, existingTypeId);
-      if (current.booked && status === 'CLOSED') {
-        throw new ApiError(409, 'CLASS_HAS_BOOKINGS', '停开前请先处理该班次的预约');
-      }
+      if(status==='CLOSED' && current.status!=='CLOSED')releaseForClosure(id,expectedCount,actor,now);
       if (current.booked && (startsAt !== current.starts_at || endsAt !== current.ends_at)) {
         const overlap = db.prepare(`
           SELECT 1 FROM bookings attendee JOIN bookings other ON other.player_id = attendee.player_id
@@ -241,12 +228,12 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
         if (overlap) throw new ApiError(409, 'SCHEDULE_CONFLICT', '有已报名队员在新时段另有预约，请调整开课时间');
       }
       if (status === 'PUBLISHED' && coachIds.some(coachId => conflict(coachId, startsAt, endsAt, id))) {
-        throw new ApiError(409, 'SCHEDULE_CONFLICT', '该教练已有课程、私教预约或停用时段');
+        throw new ApiError(409, 'SCHEDULE_CONFLICT', '该教练在此时段已有课程');
       }
       db.prepare(`
         UPDATE class_sessions SET coach_id = ?, title = ?, venue = ?, starts_at = ?, ends_at = ?,
-          points = ?, capacity = ?, status = ?, course_type_id = ?, training_plan = ? WHERE id = ?
-      `).run(draft.coachId, draft.title, draft.venue, startsAt, endsAt, draft.points, draft.capacity, status, courseTypeId, draft.trainingPlan ?? current.training_plan, id);
+          points = ?, capacity = ?, status = ?, course_type_id = ?, training_plan = ?,class_kind=? WHERE id = ?
+      `).run(draft.coachId, draft.title, draft.venue, startsAt, endsAt, draft.points, draft.capacity, status, courseTypeId, draft.trainingPlan ?? current.training_plan,draft.classKind!, id);
       saveExtras(db, 'class', id, coachIds);
       if (current.booked) {
         // Active bookings, including pending approvals, follow the class and keep their original financial terms.
@@ -260,67 +247,5 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date) {
     });
   }
 
-  function hours(coachId: string, date: string, days: 1 | 7): CoachHours[] {
-    requireCoach(coachId);
-    const weekly = db.prepare(`
-      SELECT weekday, start_minute AS start, end_minute AS end FROM coach_availability
-      WHERE coach_id = ? ORDER BY weekday, start_minute
-    `).all(coachId) as unknown as (MinuteWindow & { weekday: number })[];
-    const exceptions = db.prepare(`
-      SELECT exception_id AS id, starts_at AS startsAt, ends_at AS endsAt, reason FROM coach_exceptions
-      WHERE coach_id = ? AND starts_at >= ? AND starts_at < ? ORDER BY starts_at
-    `).all(coachId, dateAt(date), dateAt(addDays(date, days))) as unknown as { id: string; startsAt: string; endsAt: string; reason: string }[];
-    return Array.from({ length: days }, (_, offset) => {
-      const day = addDays(date, offset);
-      return {
-        windows: weekly.filter(row => row.weekday === weekday(day)).map(({ start, end }) => ({ start, end })),
-        exceptions: exceptions.filter(row => venueDate(row.startsAt) === day).map(row => ({
-          id: row.id, reason: row.reason, start: minuteOfDay(row.startsAt, day), end: minuteOfDay(row.endsAt, day)
-        }))
-      };
-    });
-  }
-
-  function saveHours(coachId: string, day: number, windows: MinuteWindow[], actor: string) {
-    transaction(db, () => {
-      requireCoach(coachId);
-      const now = clock().toISOString();
-      const booked = db.prepare(`
-        SELECT starts_at AS startsAt, ends_at AS endsAt FROM bookings
-        WHERE coach_id = ? AND type = 'PRIVATE' AND status = 'CONFIRMED' AND ends_at > ?
-      `).all(coachId, now) as unknown as { startsAt: string; endsAt: string }[];
-      for (const slot of booked) {
-        const date = venueDate(slot.startsAt);
-        if (weekday(date) === day && !covers(windows, minuteOfDay(slot.startsAt, date), minuteOfDay(slot.endsAt, date))) {
-          throw new ApiError(409, 'SCHEDULE_CONFLICT', '新时段会影响已有私教预约，请先处理预约');
-        }
-      }
-      db.prepare('DELETE FROM coach_availability WHERE coach_id = ? AND weekday = ?').run(coachId, day);
-      const add = db.prepare('INSERT INTO coach_availability VALUES (?, ?, ?, ?)');
-      for (const window of windows) add.run(coachId, day, window.start, window.end);
-      audit(db, actor, 'WEEKLY_HOURS_UPDATED', coachId, now);
-    });
-  }
-
-  function block(coachId: string, date: string, window: MinuteWindow, reason: string, actor: string, now: string) {
-    requireCoach(coachId);
-    const startsAt = dateAt(date, window.start);
-    const endsAt = dateAt(date, window.end);
-    requireFuture(startsAt, now);
-    if (conflict(coachId, startsAt, endsAt)) throw new ApiError(409, 'SCHEDULE_CONFLICT', '这段时间已有课程、私教预约或停用记录');
-    const id = randomUUID();
-    db.prepare('INSERT INTO coach_exceptions (coach_id, starts_at, ends_at, reason, exception_id) VALUES (?, ?, ?, ?, ?)')
-      .run(coachId, startsAt, endsAt, reason, id);
-    audit(db, actor, 'COACH_BLOCK_CREATED', id, now);
-    return { id };
-  }
-
-  function unblock(coachId: string, id: string, actor: string) {
-    transaction(db, () => {
-      const result = db.prepare('DELETE FROM coach_exceptions WHERE exception_id = ? AND coach_id = ?').run(id, coachId);
-      if (result.changes) audit(db, actor, 'COACH_BLOCK_REMOVED', id, clock().toISOString());
-    });
-  }
-
-  return { list, lessons, add, update, templates, reviseTemplate, roll, hours, saveHours, block, unblock };
+  return {list,lessons,add,update,templates,reviseTemplate,roll};
 }
