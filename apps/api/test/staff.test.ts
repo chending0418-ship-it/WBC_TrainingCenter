@@ -615,3 +615,36 @@ test('家长联系人只能本人修改，管理员可以搜索，教练不可�
   assert.equal((await app.inject({ method: 'DELETE', url, headers: parent })).statusCode, 204);
   assert.deepEqual((await app.inject({ url: searchUrl, headers: admin })).json(), []);
 });
+
+test('教练排序由双端共用，重试幂等，过期或不完整的名单不会覆盖新顺序', async context => {
+  const { app } = fixture(context);
+  const admin = await session(app);
+  const web = await app.inject({ method: 'POST', url: '/wbctraining/admin/api/session', payload: credentials });
+  const webHeaders = { authorization: 'Bearer ' + web.json().token };
+  const list = async (url: string, headers?: { authorization: string }) =>
+    (await app.inject({ url, headers })).json<{ id: string }[]>().map(coach => coach.id);
+  const mini = '/api/admin/coaches', browser = '/wbctraining/admin/api/coaches', directory = '/api/public/coaches';
+  const original = await list(mini, admin);
+  const order = original.slice().reverse();
+  const save = (url: string, headers: { authorization: string }, expected: string[], order: string[]) =>
+    app.inject({ method: 'PUT', url: url + '/order', headers, payload: { expected, order } });
+  assert.equal((await save(mini, await session(app, false), original, order)).statusCode, 401);
+  assert.equal((await save(browser, webHeaders, original, order)).statusCode, 204);
+  assert.deepEqual(await list(directory), order);
+  assert.deepEqual(await list(mini, admin), order);
+  assert.equal((await save(mini, admin, original, order)).statusCode, 204);
+  assert.equal((await save(mini, admin, order, order.map(() => order[0]!))).statusCode, 400);
+  const added = await app.inject({ method: 'POST', url: mini, headers: admin,
+    payload: { name: 'A 教练', requestKey: 'append-coach' } });
+  assert.equal(added.statusCode, 200);
+  const appended = [...order, added.json().id];
+  assert.deepEqual(await list(directory), appended);
+  assert.equal((await save(browser, webHeaders, order, original)).statusCode, 409);
+  const update = (enabled: boolean) => app.inject({ method: 'PUT', url: mini + '/' + order[0], headers: admin,
+    payload: { name: '改名的教练', enabled } });
+  assert.equal((await update(false)).statusCode, 204);
+  assert.deepEqual(await list(directory), appended.slice(1));
+  assert.deepEqual(await list(browser, webHeaders), appended);
+  assert.equal((await update(true)).statusCode, 204);
+  assert.deepEqual(await list(directory), appended);
+});

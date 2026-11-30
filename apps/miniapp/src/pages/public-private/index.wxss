@@ -1,1 +1,20 @@
 .bio { margin-top:14px; line-height:1.75; white-space:pre-wrap; color:#53464a; }
+.coach-directory { padding:0 16px; }
+.coach-entry {
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  box-sizing:border-box;
+  min-height:48px;
+  padding:10px 0;
+}
+.coach-entry + .coach-entry::before {
+  content:"";
+  position:absolute;
+  top:0;
+  left:0;
+  right:0;
+  border-top:1px solid #eee6e1;
+}

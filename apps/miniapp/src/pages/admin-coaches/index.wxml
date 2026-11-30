@@ -1,7 +1,7 @@
 <view wx:if="{{authorized}}" class="page-shell">
   <view class="{{!editor && !loading && !error ? 'screen-heading' : ''}}">
-    <text class="page-title" role="heading" aria-level="1">{{editor ? (editor.id ? '编辑教练' : '新增教练') : '教练管理'}}</text>
-    <button wx:if="{{!editor && !loading && !error}}" class="button row-action" bindtap="edit" disabled="{{busy}}" hover-class="press">新增教练</button>
+    <text class="page-title" role="heading" aria-level="1">{{editor ? (editor.id ? '编辑教练' : '新增教练') : sorting ? '调整展示顺序' : '教练管理'}}</text>
+    <button wx:if="{{!editor && !sorting && !loading && !error}}" class="button row-action" bindtap="edit" disabled="{{busy}}" hover-class="press">新增教练</button>
   </view>
   <form wx:if="{{editor}}" class="lesson-card" bindsubmit="save">
     <label class="form-field first-field"><text>教练姓名</text><input class="field" value="{{editor.name}}" maxlength="40" data-field="name" bindinput="change" disabled="{{busy}}" /></label>
@@ -18,8 +18,25 @@
   <view wx:elif="{{error}}" class="message">
     <view>{{error}}</view><button class="button quiet" bindtap="load" hover-class="press">重新查询</button>
   </view>
+  <block wx:elif="{{sorting}}">
+    <view class="coach-sort-list">
+      <view wx:for="{{draft}}" wx:key="id" class="coach-sort-row">
+        <view><text class="row-name">{{item.name}}</text><text wx:if="{{!item.enabled}}" class="card-note">　已停用</text></view>
+        <view class="admin-row-actions sort-moves">
+          <button class="button quiet" data-index="{{index}}" data-step="-1" bindtap="move" disabled="{{busy || index === 0}}" aria-label="上移{{item.name}}">上移</button>
+          <button class="button quiet" data-index="{{index}}" data-step="1" bindtap="move" disabled="{{busy || index === draft.length-1}}" aria-label="下移{{item.name}}">下移</button>
+        </view>
+      </view>
+    </view>
+    <view wx:if="{{saveError}}" class="form-error">{{saveError}}</view>
+    <view class="section-actions form-actions">
+      <button class="button quiet" bindtap="cancelSort" disabled="{{busy}}">取消</button>
+      <button class="button" bindtap="saveOrder" disabled="{{busy || !orderChanged}}" loading="{{busy}}">保存顺序</button>
+    </view>
+  </block>
   <block wx:else>
     <view wx:if="{{saveError}}" class="form-error">{{saveError}}</view>
+    <view wx:if="{{coaches.length > 1}}" class="sort-toolbar"><button class="button quiet" bindtap="beginSort">调整展示顺序</button></view>
     <view wx:if="{{!coaches.length}}" class="message">还没有教练。</view>
     <view wx:for="{{coaches}}" wx:key="id" class="lesson-card">
       <view class="card-head"><text class="card-title">{{item.name}}</text><text class="card-state">{{item.enabled ? '已启用' : '已停用'}}</text></view>

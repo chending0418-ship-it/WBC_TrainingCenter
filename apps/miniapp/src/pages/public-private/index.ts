@@ -1,13 +1,16 @@
-import { publicRead, invalidatePublicRead } from '../../lib/public-read';
+import { publicRead, publicReadVersion, invalidatePublicRead } from '../../lib/public-read';
 import { errorMessage } from '../../lib/request';
 const path = '/api/public/coaches';
 type Profile = { id: string; name: string; introduction: string };
 Page({
   data: { coaches: [] as Profile[], profile: null as Profile | null, loading: true, error: '' },
   id: '',
+  renderedVersion: 0,
   onLoad(options) {
     this.id = options.id || '';
-    void this.load();
+  },
+  onShow() {
+    if (!this.renderedVersion || this.renderedVersion !== publicReadVersion(path)) void this.load();
   },
   async onPullDownRefresh() {
     try {
@@ -20,6 +23,7 @@ Page({
   async load() {
     try {
       const coaches = await publicRead<Profile[]>(path);
+      this.renderedVersion = publicReadVersion(path);
       const profile = coaches.find((c) => c.id === this.id) || null;
       this.setData({ coaches, profile, error: this.id && !profile ? '该教练当前未开放介绍。' : '' });
     } catch (e) {

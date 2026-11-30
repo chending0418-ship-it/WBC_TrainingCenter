@@ -1,5 +1,15 @@
-<view class="page-shell"><text class="page-title">教练介绍</text><view wx:if="{{loading}}" class="message">正在读取介绍…</view>
-<view wx:elif="{{error}}" class="message">{{error}}<button class="button quiet" bindtap="load">重试</button></view>
-<view wx:elif="{{profile}}" class="hour-panel"><text class="row-name">{{profile.name}}</text><view class="bio">{{profile.introduction || '教练介绍待补充。'}}</view></view>
-<view wx:elif="{{!coaches.length}}" class="message">暂无教练介绍</view>
-<view wx:else class="hour-panel"><navigator wx:for="{{coaches}}" wx:key="id" class="hour-row" url="/pages/public-private/index?id={{item.id}}"><text class="row-name">{{item.name}}</text><view class="chevron"></view></navigator></view></view>
+<view class="page-shell">
+  <text class="page-title">教练介绍</text>
+  <view wx:if="{{loading}}" class="message">正在读取介绍…</view>
+  <view wx:elif="{{error}}" class="message">{{error}}<button class="button quiet" bindtap="load">重试</button></view>
+  <view wx:elif="{{profile}}" class="hour-panel">
+    <text class="row-name">{{profile.name}}</text>
+    <view class="bio">{{profile.introduction || '教练介绍待补充。'}}</view>
+  </view>
+  <view wx:elif="{{!coaches.length}}" class="message">暂无教练介绍</view>
+  <view wx:else class="hour-panel coach-directory">
+    <navigator wx:for="{{coaches}}" wx:key="id" class="coach-entry" url="/pages/public-private/index?id={{item.id}}">
+      <text class="row-name">{{item.name}}</text><view class="chevron"></view>
+    </navigator>
+  </view>
+</view>

@@ -97,7 +97,8 @@ function invalidateAfterWrite(path, data) {
   for (const key of reads.keys()) {
     const [name, readId] = key.split('?')[0].slice(1).split('/');
     let affected;
-    if (resource === 'announcements') affected = name === 'announcements';
+    if (resource === 'coaches' && id === 'order') affected = (name === 'coaches' && !readId) || name === 'context';
+    else if (resource === 'announcements') affected = name === 'announcements';
     else if (resource === 'player-links') {
       const player = new URLSearchParams(key.split('?')[1]).get('playerId');
       affected = (name === 'player-links' && (!player || player === data?.playerId)) ||
@@ -275,7 +276,7 @@ async function render() {
       catch (error) {
         if (active()) {
           notice(error.message);
-          if (['SCHEDULE_CHANGED', 'REGISTRATION_CHANGED', 'ALREADY_PROCESSED', 'ALREADY_CANCELLED', 'TOO_LATE', 'ALREADY_REVERSED'].includes(error.code)) {
+          if (['COACH_ORDER_CHANGED', 'SCHEDULE_CHANGED', 'REGISTRATION_CHANGED', 'ALREADY_PROCESSED', 'ALREADY_CANCELLED', 'TOO_LATE', 'ALREADY_REVERSED'].includes(error.code)) {
             render();
           }
         }

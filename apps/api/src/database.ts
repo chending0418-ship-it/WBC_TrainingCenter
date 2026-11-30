@@ -36,6 +36,16 @@ export function openDatabase(path: string): DatabaseSync {
     });
   }
   if (Number(db.prepare('PRAGMA user_version').get()?.user_version) < 23) migrateHours(db);
+  if (Number(db.prepare('PRAGMA user_version').get()?.user_version) < 24) {
+    transaction(db, () => {
+      if (Number(db.prepare('PRAGMA user_version').get()?.user_version) >= 24) return;
+      db.exec(`ALTER TABLE coaches ADD COLUMN display_order INTEGER NOT NULL DEFAULT 0;
+        WITH ranked AS MATERIALIZED (
+          SELECT id, row_number() OVER (ORDER BY enabled DESC, name, id) AS position FROM coaches
+        ) UPDATE coaches SET display_order=(SELECT position FROM ranked WHERE ranked.id=coaches.id);
+        PRAGMA user_version=24;`);
+    });
+  }
   return db;
 }
 

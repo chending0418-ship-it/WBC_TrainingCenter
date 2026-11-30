@@ -15,7 +15,7 @@ import { registrations, reviewRegistration } from './registration.ts';
 import { roleSessions } from './role-session.ts';
 import { businessExport } from './business-export.ts';
 import { accountRoles, saveRoles } from './account-roles.ts';
-import { addCoach, coachDraft, listCoaches, updateCoach } from './staff-coaches.ts';
+import { addCoach, coachDraft, listCoaches, reorderCoaches, updateCoach } from './staff-coaches.ts';
 import { pastTrainingSql, ledgerChoices } from './staff-ledger.ts';
 import type { staffSchedule } from './staff-schedule.ts';
 import { addDays, dateAt, venueDate, weekday } from './time.ts';
@@ -186,6 +186,10 @@ export function registerStaffRoutes(
       return { pendingRegistrations, pending: Number(pending?.total), todayClasses: Number(classes?.total), todayAppointments: Number(appointments?.total) };
     });
     routes.get('/coaches', async () => listCoaches(db));
+    routes.put('/coaches/order', { bodyLimit: 512 * 1024 }, async (request, reply) => {
+      reorderCoaches(db, object(request.body), actor(request), clock().toISOString());
+      return reply.code(204).send();
+    });
     routes.get('/coaches/:id', async request => {
       const coach = listCoaches(db, requiredText(object(request.params).id))[0];
       if (!coach) throw new ApiError(404,'NOT_FOUND','未找到该教练');
