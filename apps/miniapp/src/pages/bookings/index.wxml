@@ -2,7 +2,7 @@
 <template name="bookingCard">
   <view class="lesson-card">
     <view class="review-time-line"><text class="card-time">{{item.hours}}</text><text class="card-state booking-state">{{item.label}}</text></view>
-    <view class="card-head"><text class="card-title">{{item.playerName}}<image wx:if="{{item.annual}}" src="/pages/admin/icons/annual-seal.svg" class="annual-seal" aria-label="大团队训练年卡" />{{item.playerName ? ' · ' : ''}}{{item.title}}</text></view>
+    <view class="card-head"><view class="card-title">{{item.playerName}}<image wx:if="{{item.annual}}" src="/pages/admin/icons/annual-seal.svg" class="annual-seal" aria-label="大团队训练年卡" />{{item.playerName ? ' · ' : ''}}{{item.title}}</view></view>
     <view class="card-note">{{hr.source(item.classKind || item.source)}} · {{item.coachLabel}} · {{item.venue}}</view>
     <view wx:if="{{item.deniedCancelId && !item.cancelRequestId && (item.status === 'CONFIRMED' || item.status === 'PENDING')}}" class="card-note">上次取消申请未通过。</view>
     <button wx:if="{{item.canRequest}}" class="button quiet row-action" data-id="{{item.id}}" bindtap="cancelBooking" disabled="{{cancelling}}">申请取消</button>
