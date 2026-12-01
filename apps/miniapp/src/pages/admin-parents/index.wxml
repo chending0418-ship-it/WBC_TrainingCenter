@@ -19,7 +19,7 @@
     <view class="section-title" role="heading" aria-level="2">{{searched ? '搜索结果' : filterIndex === 1 ? '未提交资料的账户' : '队员名单'}}</view>
     <view wx:if="{{parents.length === 50}}" class="muted">最多显示 50 条结果，可输入更具体的关键词。</view>
     <view wx:for="{{parents}}" wx:key="id" class="list-row">
-      <view class="row-line"><text class="row-name">{{item.childName || '未提交队员资料'}}<image wx:if="{{item.hours.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" />{{item.jerseyNumber ? ' · #' + item.jerseyNumber : ''}}</text></view>
+      <view class="row-line"><view class="row-name">{{item.childName || '未提交队员资料'}}<image wx:if="{{item.hours.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" />{{item.jerseyNumber ? ' · #' + item.jerseyNumber : ''}}</view></view>
       <view wx:if="{{item.child.birthMonth}}" class="muted">出生年月 {{item.child.birthMonth}} · {{item.child.gender === 'MALE' ? '男' : '女'}}</view>
       <view wx:if="{{item.contact}}">{{item.contact.name}} · {{item.contact.phone}}</view>
       <view wx:if="{{item.child}}" class="admin-row-actions">
