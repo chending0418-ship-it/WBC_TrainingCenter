@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import type { CoachLesson, CoachSchedule } from '../../../packages/shared/contracts.js';
+import { coachPhoto, coachSurname } from './staff-coaches.ts';
 import { ApiError } from './booking.ts';
 import { dateInput, object, requiredText } from './input.ts';
 import { roleSessions } from './role-session.ts';
@@ -30,11 +31,27 @@ export function registerCoachRoutes(app: FastifyInstance, db: DatabaseSync, cloc
     });
   }
 
+  app.get('/api/coach-avatars/:key', async (request, reply) => {
+    const key = requiredText(object(request.params).key, 64);
+    const row = db.prepare('SELECT avatar_jpeg FROM coaches WHERE avatar_key=? AND enabled=1 LIMIT 1').get(key);
+    if (!row) throw new ApiError(404, 'NOT_FOUND', '未找到教练照片');
+    return reply.type('image/jpeg').header('Cache-Control','private, max-age=86400').send(Buffer.from(row.avatar_jpeg as Uint8Array));
+  });
+  app.put('/api/coach/me/avatar', { bodyLimit:512 * 1024 }, async request => {
+    const id = (authorizeWechat ?? sessions.authorize)(request.headers.authorization).subject;
+    if (!id) throw new ApiError(403,'NO_COACH_PROFILE','请先绑定本人教练档案');
+    const photo = await coachPhoto(object(request.body).image);
+    if (!photo) throw new ApiError(400,'INVALID_IMAGE','请选择照片');
+    if (!db.prepare('UPDATE coaches SET avatar_key=?,avatar_jpeg=? WHERE id=? AND enabled=1').run(photo.key,photo.jpeg,id).changes)
+      throw new ApiError(404,'NOT_FOUND','未找到当前教练');
+    return { avatarKey:photo.key };
+  });
+
   app.get('/api/coach/me/schedule', async (request): Promise<CoachSchedule> => {
     const coachId = (authorizeWechat ?? sessions.authorize)(request.headers.authorization).subject;
     const period = object(request.query).period ?? 'today';
     if (period !== 'today' && period !== 'week') throw new ApiError(400, 'VALIDATION_ERROR', '请选择今日或本周');
-    const coach = db.prepare('SELECT name FROM coaches WHERE id = ? AND enabled = 1').get(coachId);
+    const coach = db.prepare('SELECT name,avatar_key FROM coaches WHERE id = ? AND enabled = 1').get(coachId);
     if (coachId && !coach) throw new ApiError(404, 'NOT_FOUND', '未找到当前教练');
 
     const today = venueDate(clock());
@@ -66,6 +83,6 @@ export function registerCoachRoutes(app: FastifyInstance, db: DatabaseSync, cloc
         item.bookedCount++;
       }
     }
-    return { coachName: String(coach.name), avatarKey: null, from, to, lessons: [...lessons.values()] };
+    return { coachName: String(coach.name), surname: coachSurname(String(coach.name)), avatarKey: coach.avatar_key as string | null, from, to, lessons: [...lessons.values()] };
   });
 }

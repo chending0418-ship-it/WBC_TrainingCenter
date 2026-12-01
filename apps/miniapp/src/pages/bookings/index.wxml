@@ -2,9 +2,11 @@
 <template name="bookingCard">
   <view class="lesson-card">
     <view class="review-time-line"><text class="card-time">{{item.hours}}</text><text class="card-state booking-state">{{item.label}}</text></view>
-    <view class="card-head"><text class="card-title">{{item.playerName}}<image wx:if="{{item.annual}}" src="/pages/admin/icons/annual-seal.svg" class="annual-seal" aria-label="大团课年卡" />{{item.playerName ? ' · ' : ''}}{{item.title}}</text></view>
+    <view class="card-head"><text class="card-title">{{item.playerName}}<image wx:if="{{item.annual}}" src="/pages/admin/icons/annual-seal.svg" class="annual-seal" aria-label="大团队训练年卡" />{{item.playerName ? ' · ' : ''}}{{item.title}}</text></view>
     <view class="card-note">{{hr.source(item.classKind || item.source)}} · {{item.coachLabel}} · {{item.venue}}</view>
-    <view class="card-footer">{{hr.h(item.points)}} 小时</view>
+    <view wx:if="{{item.deniedCancelId && !item.cancelRequestId && (item.status === 'CONFIRMED' || item.status === 'PENDING')}}" class="card-note">上次取消申请未通过。</view>
+    <button wx:if="{{item.canRequest}}" class="button quiet row-action" data-id="{{item.id}}" bindtap="cancelBooking" disabled="{{cancelling}}">申请取消</button>
+    <view class="card-footer">课时费用 {{hr.h(item.points)}} 小时</view>
     <view wx:if="{{item.status === 'CANCELLED' && item.refundPoints > 0}}" class="card-note">已退回 {{hr.h(item.refundPoints)}} 小时</view>
   </view>
 </template>
@@ -18,15 +20,15 @@
   </view>
   <block wx:if="{{loaded}}">
     <view class="section-title" role="heading" aria-level="2">待确认和即将开课</view>
-    <view wx:if="{{upcoming.length}}" class="muted">如需取消，请在开课前至少 6 小时联系俱乐部管理员。</view>
+    <view wx:if="{{upcoming.length}}" class="muted">如需取消，请最晚在开课前 24 小时申请；距开课不足 24 小时，请联系俱乐部管理员。</view>
     <view wx:if="{{!upcoming.length}}" class="muted">暂无即将上课的预约，去课表选择课程。</view>
-    <block wx:for="{{upcoming}}" wx:key="id"><template is="bookingCard" data="{{item: item}}"/></block>
+    <block wx:for="{{upcoming}}" wx:key="id"><template is="bookingCard" data="{{item, cancelling}}"/></block>
     <button wx:if="{{next.upcoming}}" class="button quiet" disabled="{{moreBusy}}" bindtap="more" data-period="upcoming">查看更多预约</button>
 
     <subscription-reminder topic="booking" />
     <view class="section-title" role="heading" aria-level="2">历史预约</view>
     <view wx:if="{{!history.length}}" class="muted">暂无历史预约。</view>
-    <block wx:for="{{history}}" wx:key="id"><template is="bookingCard" data="{{item: item}}"/></block>
+    <block wx:for="{{history}}" wx:key="id"><template is="bookingCard" data="{{item, cancelling}}"/></block>
     <button wx:if="{{next.history}}" class="button quiet" disabled="{{moreBusy}}" bindtap="more" data-period="history">查看更多预约</button>
   </block>
 </view>

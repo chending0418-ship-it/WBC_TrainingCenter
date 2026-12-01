@@ -72,7 +72,7 @@ Page({
           counts.set(day, (counts.get(day) ?? 0) + 1);
           return { ...row, day, dayHeading, coachLabel: coachLabel(row.coachName),
             hours: this.data.pendingOnly ? datetime(row.startsAt) + '–' + time(row.endsAt) : timeRange(row.startsAt, row.endsAt),
-            statusLabel: row.status === 'PENDING' && !row.canApprove ? '已过期' : statusLabels[row.status] };
+            statusLabel: row.cancelRequestId ? '取消待审核' : row.status === 'PENDING' && !row.canApprove ? '已过期' : statusLabels[row.status] };
         });
         this.setData({ bookings: rows, dates: this.data.dates.map(day => ({ ...day, count: counts.get(day.date) ?? 0 })) });
       }
@@ -169,7 +169,7 @@ Page({
       if (!hasPendingStaffWrite('/bookings', data)) {
         const quote = await staffApi<BookingQuote>('/bookings/quote', 'POST', data);
         const detail = user.label + '\n' + quote.title + ' · ' + datetime(quote.startsAt) +
-          '\n'+(quote.source==='PASS'?quote.hourYear+' 大团课年卡覆盖本节课':(quote.source==='SMALL'?'小班课':'大团课')+'占用 '+Number((quote.points/60).toFixed(2))+' 小时')+'\n取消须至少提前 6 小时。' + (quote.source === 'PASS' ? '' : cancellationRefundText(quote.refundPoints));
+          '\n'+(quote.source==='PASS'?quote.hourYear+' 大团队训练年卡覆盖本节课':(quote.source==='SMALL'?'精品小团课':'大团队训练')+'占用 '+Number((quote.points/60).toFixed(2))+' 小时')+'\n家长取消须最晚提前 24 小时申请。' + (quote.source === 'PASS' ? '' : cancellationRefundText(quote.refundPoints));
         if (!await confirmAction('确认代约', detail, '确认代约')) return;
         revision = quote.revision;
       }
@@ -192,6 +192,18 @@ Page({
   async decide(event: WechatMiniprogram.TouchEvent) {
     const booking = this.data.bookings.find(row => row.id === event.currentTarget.dataset.id);
     if (this.data.busy || !booking) return;
+    if (booking.cancelRequestId) {
+      const approve = event.currentTarget.dataset.action === 'allowCancel';
+      const label = approve ? '同意取消' : '保留预约';
+      this.setData({busy:true,saveError:''});
+      try {
+        if (!await confirmAction(label, booking.childName+' · '+booking.title+'。'+(approve?'释放名额和全部占用课时。':'按原预约状态继续处理。'), label)) return;
+        await staffApi('/bookings/'+booking.id+'/cancellation','POST',{requestId:booking.cancelRequestId,decision:approve?'APPROVE':'DENY'});
+        await this.refresh();
+      } catch (error) { this.setData({saveError:errorMessage(error)}); }
+      finally { this.setData({busy:false}); }
+      return;
+    }
     const approving = event.currentTarget.dataset.action === 'approve';
     const rejecting = booking.status === 'PENDING' && !approving;
     if ((approving && !booking.canApprove) || (!approving && !rejecting && !booking.canCancel)) return;

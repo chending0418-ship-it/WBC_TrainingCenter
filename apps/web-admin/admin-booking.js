@@ -71,8 +71,8 @@ export async function newBooking(ctx) {
   function sync() {
     const family = families.find(row => row.id === familySelect.value);
     familyInfo.innerHTML = family ? html`<b>${family.childName}${annualBadge(family.hours.annual)}</b> ·
-      ${family.hours.annual?'大团课全年畅用':'大团课可约 '+Number((family.hours.large.available/60).toFixed(2))+' 小时'} ·
-      小班课可约 ${Number((family.hours.small.available/60).toFixed(2))} 小时`.value : '';
+      ${family.hours.annual?'大团队训练全年畅用':'大团队训练可约 '+Number((family.hours.large.available/60).toFixed(2))+' 小时'} ·
+      精品小团课可约 ${Number((family.hours.small.available/60).toFixed(2))} 小时`.value : '';
     submit.disabled = !family || !choices[controls.choice.value];
   }
   async function loadFamilies(version) {
@@ -107,7 +107,7 @@ export async function newBooking(ctx) {
       const rows = await ctx.api('/classes?date=' + chosenDate, fresh);
       if (!ctx.active() || version !== choiceVersion) return;
       choices = rows.filter(s => s.bookable && s.bookedCount < s.capacity && Date.parse(s.startsAt) > Date.now()).map(s => ({
-        label: hours(s) + ' · ' + s.title + ' · ' + coach(s.coachName) + ' · ' + (s.classKind==='SMALL'?'小班课':'大团课')+' · '+Number((s.points/60).toFixed(2))+' 小时',
+        label: hours(s) + ' · ' + s.title + ' · ' + coach(s.coachName) + ' · ' + (s.classKind==='SMALL'?'精品小团课':'大团队训练')+' · '+Number((s.points/60).toFixed(2))+' 小时',
         selection: { type: 'GROUP', classSessionId: s.id }
       }));
     }
@@ -136,9 +136,9 @@ export async function newBooking(ctx) {
       try { quote = await ctx.postQuote('/bookings/quote', selection); }
       catch (error) { if (ctx.active()) await loadChoices(true); throw error; }
       if (!ctx.active()) return;
-      const refund = quote.source === 'PASS' ? '取消须至少提前 6 小时。' : '取消须至少提前 6 小时，' + (quote.refundPoints ? '退回 ' + Number((quote.refundPoints/60).toFixed(2)) + ' 小时。' : '退还 0 小时。');
+      const refund = quote.source === 'PASS' ? '家长取消须最晚提前 24 小时申请。' : '家长取消须最晚提前 24 小时申请，' + (quote.refundPoints ? '退回 ' + Number((quote.refundPoints/60).toFixed(2)) + ' 小时。' : '退还 0 小时。');
       const result = await confirmAction('确认代约', familyLabel(family) + ' · ' + quote.title + ' · ' + coach(quote.coachName) + ' · ' +
-        datetime(quote.startsAt) + '–' + time(quote.endsAt) + (selection.venue ? ' · ' + selection.venue : '') + '。'+(quote.source==='PASS'?quote.hourYear+' 大团课年卡':(quote.source==='SMALL'?'小班课':'大团课')+'占用 '+Number((quote.points/60).toFixed(2))+' 小时')+'。' + refund);
+        datetime(quote.startsAt) + '–' + time(quote.endsAt) + (selection.venue ? ' · ' + selection.venue : '') + '。'+(quote.source==='PASS'?quote.hourYear+' 大团队训练年卡':(quote.source==='SMALL'?'精品小团课':'大团队训练')+'占用 '+Number((quote.points/60).toFixed(2))+' 小时')+'。' + refund);
       if (!result || !ctx.active()) return;
       const pending = { date: controls.date.value, payload: { ...selection, expectedRevision: quote.revision, requestKey: crypto.randomUUID() } };
       sessionStorage.setItem(pendingKey, JSON.stringify(pending));

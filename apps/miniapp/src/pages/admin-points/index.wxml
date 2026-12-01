@@ -3,7 +3,7 @@
   <text class="page-title">{{original ? '撤销课时记录' : form ? modes[mode] : '课时管理'}}</text>
   <view class="member-line {{form ? 'boxed' : ''}}" role="button" bindtap="pickPlayer" hover-class="press" aria-label="选择办理队员">
     <text class="member-name">{{name || '选择办理队员'}}</text>
-    <image wx:if="{{currentAnnual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团课年卡" />
+    <image wx:if="{{currentAnnual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" />
     <text wx:if="{{jerseyNumber}}" class="jersey">#{{jerseyNumber}}</text>
     <text class="change-player">{{form ? '' : (name ? '更换队员' : '选择队员')}}　›</text>
   </view>
@@ -11,18 +11,18 @@
   <view wx:if="{{loading && !summary}}" class="muted">正在读取课时…</view>
   <block wx:if="{{summary && !form}}">
     <picker mode="date" fields="year" start="2000" end="2100" value="{{year}}-01-01" bindchange="selectYear">
-      <view class="finance-heading"><text>{{year}} 年大团课</text><text class="text-action">切换年度　⌄</text></view>
+      <view class="finance-heading"><text>{{year}} 年大团队训练</text><text class="text-action">切换年度　⌄</text></view>
     </picker>
     <view wx:if="{{summary.annual}}" class="fund-card pass-fund">
-      <view class="fund-heading"><text>{{year}} 大团课年卡</text><text>{{year > todayYear ? '待生效' : year < todayYear ? '已到期' : '全年畅用'}}</text></view>
+      <view class="fund-heading"><text>{{year}} 大团队训练年卡</text><text>{{year > todayYear ? '待生效' : year < todayYear ? '已到期' : '全年畅用'}}</text></view>
       <view class="used-total">本年已用　<text>{{hr.h(summary.passUsed)}}</text> 小时</view>
       <view class="muted">{{year}} 年 1 月 1 日至 12 月 31 日</view>
       <view class="fund-foot">另购可约课时　{{hr.h(summary.large.available)}} 小时</view>
     </view>
-    <view wx:else class="fund-card"><view class="fund-heading"><text>大团课课时</text><text>至 {{year}}.12.31</text></view>
+    <view wx:else class="fund-card"><view class="fund-heading"><text>大团队训练课时</text><text>用完为止</text></view>
       <template is="metrics" data="{{account:summary.large}}" /></view>
-    <view class="finance-heading">小班课</view>
-    <view class="fund-card"><view class="fund-heading"><text>小班课课时</text><text>用完为止</text></view>
+    <view class="finance-heading">精品小团课</view>
+    <view class="fund-card"><view class="fund-heading"><text>精品小团课课时</text><text>用完为止</text></view>
       <template is="metrics" data="{{account:summary.small}}" /></view>
     <view class="section-actions form-actions"><button class="button quiet" data-mode="3" bindtap="openForm">调整课时</button><button class="button" data-mode="0" bindtap="openForm">办理入账</button></view>
     <view class="section-title">最近流水</view><view wx:if="{{!rows.length}}" class="muted">暂无课时记录</view>
@@ -33,9 +33,10 @@
     <view class="fund-card">
       <block wx:if="{{!original}}">
         <picker disabled="{{busy}}" range="{{adjusting ? adjustments : credits}}" value="{{adjusting ? mode-3 : mode}}" bindchange="selectMode"><view class="picker"><text>办理项目</text><text>{{modes[mode]}}　⌄</text></view></picker>
-        <picker wx:if="{{mode !== 2 && mode !== 4}}" mode="date" fields="year" start="2000" end="2100" value="{{year}}-01-01" disabled="{{busy}}" bindchange="selectYear"><view class="picker"><text>适用年度</text><text>{{year}} 年　⌄</text></view></picker>
-        <label wx:if="{{mode}}" class="form-field">{{adjusting ? '调整小时数（扣减填负数）' : '购买小时数'}}<input class="field" type="text" placeholder="例如 1.5" value="{{amount}}" data-field="amount" bindinput="change"/></label>
-        <view class="muted">{{mode===2 || mode===4 ? '小班课课时用完为止。' : '有效期　'+year+'.01.01 — '+year+'.12.31'}}</view>
+        <picker wx:if="{{mode === 0}}" mode="date" fields="year" start="2000" end="2100" value="{{year}}-01-01" disabled="{{busy}}" bindchange="selectYear"><view class="picker"><text>适用年度</text><text>{{year}} 年　⌄</text></view></picker>
+        <picker wx:if="{{mode === 1}}" range="{{packs}}" value="{{(amount-20)/10}}" bindchange="selectPack" disabled="{{busy}}"><view class="picker"><text>购买课时包</text><text>{{amount}} 小时　⌄</text></view></picker>
+        <label wx:elif="{{mode}}" class="form-field">{{adjusting ? '调整小时数（扣减填负数）' : '购买小时数'}}<input class="field" type="text" placeholder="例如 1.5" value="{{amount}}" data-field="amount" bindinput="change"/></label>
+        <view class="muted">{{mode!==0 ? '另购课时用完为止。' : '有效期　'+year+'.01.01 — '+year+'.12.31'}}</view>
       </block>
       <block wx:if="{{!original && adjusting && amount < 0}}"><picker range="{{choices}}" range-key="label" bindchange="selectTraining"><view class="picker">关联训练 · {{choices[trainingIndex].label}}</view></picker>
         <button wx:if="{{choiceNext !== null}}" class="button quiet" bindtap="trainings">查询历史训练</button></block>
@@ -44,7 +45,7 @@
     <view class="section-actions form-actions"><button class="button" loading="{{busy}}" disabled="{{busy}}" bindtap="save">{{original ? '确认撤销' : adjusting ? '确认调整' : mode===0 ? '确认开通' : '确认入账'}}</button></view>
     <view wx:if="{{!original}}" class="finance-heading">办理后</view>
     <view wx:if="{{!original}}" class="fund-card"><view class="preview-line"><text>办理队员</text><text>{{name}} {{jerseyNumber ? '#'+jerseyNumber : ''}}</text></view>
-      <view class="preview-line"><text>办理后</text><text>{{mode===0 ? year+' 年大团课全年畅用' : (mode===1 || mode===3 ? '大团课可约 '+hr.after(summary.large.available,amount) : '小班课可约 '+hr.after(summary.small.available,amount))+' 小时'}}</text></view></view>
+      <view class="preview-line"><text>办理后</text><text>{{mode===0 ? year+' 年大团队训练全年畅用' : (mode===1 || mode===3 ? '大团队训练可约 '+hr.after(summary.large.available,amount) : '精品小团课可约 '+hr.after(summary.small.available,amount))+' 小时'}}</text></view></view>
   </block>
 </view>
 <template name="metrics"><view class="hour-metrics"><view><text>可预约</text><text class="metric-number">{{hr.h(account.available)}} 小时</text></view><view><text>预约占用</text><text class="metric-number">{{hr.h(account.held)}} 小时</text></view><view><text>已用</text><text class="metric-number">{{hr.h(account.used)}} 小时</text></view></view>

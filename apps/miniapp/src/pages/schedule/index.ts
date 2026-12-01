@@ -1,16 +1,17 @@
 import { coachIdentity, coachLabel } from '../../lib/coach-avatar';
 import { familyContext, familyPlayersPath, parentAccountId, invalidateRead, readVersion, showParentTab, wechatIdentity } from '../../lib/session';
-import type { Booking, BookingQuote, BookingSelection, Coach, Course, FamilyPlayer, Schedule } from '../../../../../packages/shared/contracts.js';
+import type { Booking, BookingQuote, BookingSelection, Coach, Course, FamilyPlayer, FamilyReservation, Schedule } from '../../../../../packages/shared/contracts.js';
 import { api, errorMessage, RequestError } from '../../lib/client';
 import { privateTimeline, mondayOfWeek } from '../../lib/private-availability';
 import { datetime, localTimestamp, time, timeRange } from '../../lib/display';
+import {confirmAction} from '../../lib/staff';
 import { requestOnSubmit } from '../../lib/subscription-request';
 
 import { saveReminder, takeCourseReminder } from '../../lib/registration';
 import type { CourseReminder } from '../../lib/registration';
 import { adjacentWeek, goToAgendaDay, weekAgenda } from '../../lib/week-agenda';
 
-type VisibleCourse = Course & { hours: string; coachLabel: string; action: string; unavailable: boolean };
+type VisibleCourse = Course & { hours: string; coachLabel: string; action: string; unavailable: boolean; canCancel:boolean; canBookOthers:boolean };
 type PrivateDay = { date: string; label: string; ranges: ReturnType<typeof privateTimeline> };
 
 function weekPath(date: string) { return '/api/schedule?week=' + mondayOfWeek(date); }
@@ -35,6 +36,7 @@ Page({
     error: '',
     groups: [] as ReturnType<typeof weekAgenda<VisibleCourse>>['groups'],
     total: 0,
+    cancelPrompt: null as {course:Course; rows:FamilyReservation[]} | null,
     playerPrompt: null as { title: string; selection: BookingSelection; players: FamilyPlayer[] } | null,
     coaches: [] as (Coach & ReturnType<typeof coachIdentity>)[],
     coachIndex: 0,
@@ -60,18 +62,22 @@ Page({
   coachVersion: 0,
   preferredCoachId: '',
   nextCourseStart: Infinity,
+  boundaryTimer:undefined as ReturnType<typeof setTimeout> | undefined,
   slotsPath: '',
   slotsVersion: 0,
   pendingReminder: null as CourseReminder | null,
   visible: false,
   quoteSequence: 0,
   onHide() {
+    clearTimeout(this.boundaryTimer);
     this.visible = false;
     this.closeDetail();
+    this.closeCancellation();
     this.dismissRegistration();
     this.dismissQuote();
   },
   onUnload() {
+    clearTimeout(this.boundaryTimer);
     this.visible = false;
     this.scheduleRequest++;
     this.slotsRequest++;
@@ -86,7 +92,7 @@ Page({
     this.pendingReminder = takeCourseReminder() ?? this.pendingReminder;
     if (!this.renderedVersion || this.renderedVersion !== readVersion(this.schedulePath) || this.familyVersion !== readVersion(this.familyPath) || this.pendingReminder) {
       void this.refresh();
-    } else if (Date.now() >= this.nextCourseStart) {
+    } else {
       void this.selectDate(this.data.date);
     }
   },
@@ -145,13 +151,25 @@ Page({
     this.nextCourseStart = Infinity;
     const groups = week.groups.map(day => ({ ...day, lessons: day.lessons.map(course => {
       if (course.startsAt > now) this.nextCourseStart = Math.min(this.nextCourseStart, Date.parse(course.startsAt));
+      const held = course.familyBookings || [];
+      const deadline = Date.parse(course.startsAt)-86400000;
+      const canCancel = Date.now() <= deadline && held.some(b => !b.cancelRequestId);
+      if (canCancel) this.nextCourseStart = Math.min(this.nextCourseStart,deadline+1);
+      const canBookOthers = held.length > 0 && this.approvedCount > held.length && course.startsAt > now && course.bookedCount < course.capacity;
+      const booked = held.length > 0 || (course.bookedByMe && this.approvedCount === 1);
       let action = '预约';
-      if (course.bookedByMe && this.approvedCount === 1) action = '该队员已预约';
+      if (booked) action = held.length && held.every(b => b.cancelRequestId) ? '取消待审核' : '您已预约';
       else if (course.startsAt <= now) action = '已开课';
       else if (course.bookedCount >= course.capacity) action = '已满员';
-      return { ...course, coachLabel: coachLabel(course.coachName), hours: timeRange(course.startsAt, course.endsAt), action, unavailable: action !== '预约' };
+      return { ...course, coachLabel: coachLabel(course.coachName), hours: timeRange(course.startsAt, course.endsAt), action,
+        canCancel, canBookOthers, unavailable:action !== '预约' };
     }) }));
     this.setData({ date, ...week, groups });
+    clearTimeout(this.boundaryTimer);
+    if (this.visible && Number.isFinite(this.nextCourseStart)) {
+      this.boundaryTimer=setTimeout(()=>{ if (this.visible) this.selectDate(this.data.date); },
+        Math.min(2147483647, Math.max(1,this.nextCourseStart-Date.now())));
+    }
 
   },
 
@@ -182,6 +200,44 @@ Page({
     }
   },
 
+  async cancelGroup(event: WechatMiniprogram.TouchEvent) {
+    if (this.data.booking || this.data.cancelPrompt) return;
+    const course=this.data.groups.flatMap(day=>day.lessons).find(row=>row.id===event.currentTarget.dataset.id);
+    if (!course?.canCancel) return;
+    const rows=(course.familyBookings || []).filter(row=>!row.cancelRequestId);
+    if (rows.length === 1) await this.sendCancellation(course,rows[0]);
+    else if (rows.length) { this.setData({cancelPrompt:{course,rows}}); this.syncTabOverlay(); }
+  },
+  async pickCancellation(event: WechatMiniprogram.TouchEvent) {
+    const prompt=this.data.cancelPrompt;
+    const row=prompt?.rows.find(item=>item.id===event.currentTarget.dataset.id);
+    if (!prompt || !row || this.data.booking) return;
+    this.closeCancellation();
+    await this.sendCancellation(prompt.course,row);
+  },
+  closeCancellation() {
+    if (this.data.cancelPrompt) { this.setData({cancelPrompt:null}); this.syncTabOverlay(); }
+  },
+  async sendCancellation(course:Course,row:FamilyReservation) {
+    if (Date.parse(course.startsAt)-Date.now() < 86400000) {
+      this.selectDate(this.data.date);
+      wx.showToast({title:'距开课不足 24 小时，请联系俱乐部管理员',icon:'none'});
+      return;
+    }
+    this.setData({booking:true});
+    let submitted=false;
+    try {
+      if (!await confirmAction('申请取消预约', row.playerName+' · '+course.title+'。审核通过后释放名额和全部占用课时。','申请取消')) return;
+      submitted=true;
+      await api('/api/me/bookings/'+encodeURIComponent(row.id)+'/cancellation','POST',{deniedCancelId:row.deniedCancelId, startsAt:course.startsAt});
+      wx.showToast({title:'已提交取消申请',icon:'none'});
+    } catch (error) {
+      wx.showToast({title:errorMessage(error),icon:'none'});
+    } finally {
+      this.setData({booking:false});
+      if (this.visible && submitted) await this.refresh(this.data.date);
+    }
+  },
   bookGroup(event: WechatMiniprogram.TouchEvent) {
     void this.startBooking({ type: 'GROUP', classSessionId: String(event.currentTarget.dataset.id) });
   },
@@ -203,9 +259,9 @@ Page({
       this.setData({ booking: false });
     }
     if (!this.visible || sequence !== this.quoteSequence) return;
-    const eligible = family.players.filter(row => row.status === 'APPROVED');
+    const eligible = family.players.filter(row => row.status === 'APPROVED' && !course.familyBookings?.some(b=>b.playerId===row.id));
     if (eligible.length > 1) {
-      this.setData({ playerPrompt: { selection, title:course.title+' · '+(course.classKind==='SMALL'?'小班课':'大团课')+' · '+Number((course.points/60).toFixed(2))+' 小时', players:eligible.map(p=>({...p,funding:course.classKind==='LARGE'&&p.annual?'大团课全年畅用':(course.classKind==='SMALL'?'小班课':'大团课')+'可约 '+Number((((course.classKind==='SMALL'?p.hours?.small.available:p.hours?.large.available)??0)/60).toFixed(2))+' 小时'})) } });
+      this.setData({ playerPrompt: { selection, title:course.title+' · '+(course.classKind==='SMALL'?'精品小团课':'大团队训练')+' · '+Number((course.points/60).toFixed(2))+' 小时', players:eligible.map(p=>({...p,funding:course.classKind==='LARGE'&&p.annual?'大团队训练全年畅用':(course.classKind==='SMALL'?'精品小团课':'大团队训练')+'可约 '+Number((((course.classKind==='SMALL'?p.hours?.small.available:p.hours?.large.available)??0)/60).toFixed(2))+' 小时'})) } });
       this.syncTabOverlay();
     } else if (eligible.length) {
       await this.book(selection, eligible[0]);
@@ -234,7 +290,7 @@ Page({
   },
   syncTabOverlay() {
     const tab = this.getTabBar();
-    const modalOpen = Boolean(this.data.playerPrompt || this.data.detail || this.data.confirmation || this.data.registrationPrompt);
+    const modalOpen = Boolean(this.data.cancelPrompt || this.data.playerPrompt || this.data.detail || this.data.confirmation || this.data.registrationPrompt);
     if (tab && (tab.data as { modalOpen?: boolean }).modalOpen !== modalOpen) tab.setData({ modalOpen });
   },
   dismissQuote() {
@@ -285,10 +341,10 @@ Page({
             this.setData({ confirmation: {
               playerId, playerName: player.name,
               selection, revision: quote.revision, title: quote.title, when: datetime(quote.startsAt) + '–' + time(quote.endsAt),
-              coach: coachLabel(quote.coachName), venue: quote.venue, annual:!!quote.annual,usingPass:quote.source==='PASS',funding: quote.source==='PASS' ? quote.hourYear+' 大团课年卡 · 全年畅用' :
-                (quote.source==='SMALL'?'小班课':quote.hourYear+' 大团课')+' · 可约 '+Number(((quote.availableMinutes??0)/60).toFixed(2))+' 小时',
+              coach: coachLabel(quote.coachName), venue: quote.venue, annual:!!quote.annual,usingPass:quote.source==='PASS',funding: quote.source==='PASS' ? quote.hourYear+' 大团队训练年卡 · 全年畅用' :
+                (quote.source==='SMALL'?'精品小团课':'大团队训练课时包')+' · 可约 '+Number(((quote.availableMinutes??0)/60).toFixed(2))+' 小时',
               insufficient:quote.availableMinutes!=null && quote.availableMinutes<quote.points,
-              refund:quote.source==='PASS'?'':('按本课规则可退 '+Number((quote.refundPoints/60).toFixed(2))+' 小时。'), points: quote.points, refundPoints: quote.refundPoints
+              refund:quote.source==='PASS'?'':('审核通过后释放 '+Number((quote.refundPoints/60).toFixed(2))+' 小时。'), points: quote.points, refundPoints: quote.refundPoints
             } });
             this.syncTabOverlay();
           }

@@ -1,4 +1,5 @@
 export interface Coach {
+  surname?: string;
   introduction?: string;
   avatarKey?: string | null;
   id: string;
@@ -28,7 +29,11 @@ export interface PublicCourse {
   courseTypeName: string | null;
 }
 
+export interface FamilyReservation {
+  id:string; playerId:string; playerName:string; cancelRequestId:string|null; deniedCancelId:string|null;
+}
 export interface Course extends PublicCourse {
+  familyBookings?: FamilyReservation[];
   trainingPlan: string;
   points: number;
   capacity: number;
@@ -70,6 +75,8 @@ export interface BookingQuote extends Quote {
 }
 
 export interface Booking extends Quote {
+  cancelRequestId?: string | null;
+  deniedCancelId?: string | null;
   id: string;
   type: BookingSelection['type'];
   status: 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'REJECTED';
@@ -109,6 +116,7 @@ export interface ApiFailure {
 export type ClassStatus = 'PUBLISHED' | 'CLOSED';
 
 export interface ClassDraft {
+  chargeMinutes?: number;
   classKind?: ClassKind;
   trainingPlan?: string;
   coachIds?: string[];
@@ -228,6 +236,7 @@ export interface CoachLesson {
 }
 
 export interface CoachSchedule {
+  surname?: string;
   avatarKey: string | null;
   coachName: string;
   from: string;

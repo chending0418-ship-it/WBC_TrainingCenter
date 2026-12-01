@@ -1,3 +1,4 @@
+<wxs src="../../lib/hours.wxs" module="hr" />
 <view wx:if="{{visible && !(allowedRoles.length > 1) && !demoRoles}}" class="portal {{home ? 'club-home' : ''}}">
   <view class="portal-hero">
     <image class="portal-photo" src="./images/baseball.jpg" mode="aspectFill" />
@@ -13,13 +14,13 @@
     <view wx:if="{{error}}" class="form-error">{{error}}</view>
     <view wx:if="{{weekLoading}}" class="week-status">正在加载课程…</view>
     <view wx:elif="{{weekError}}" class="week-status">{{weekError}}<button class="retry-week" size="mini" bindtap="loadWeek">重新加载</button></view>
-    <view wx:elif="{{!groups.length}}" class="week-status">本周暂无已发布的团课。</view>
+    <view wx:elif="{{!groups.length}}" class="week-status">本周暂无已发布的课程。</view>
     <view wx:for="{{groups}}" wx:for-item="day" wx:key="date" class="home-day">
       <view class="home-date"><text class="day-number">{{day.day}}</text><text>{{day.date === today ? '今天' : day.weekday}}</text></view>
       <view class="home-lessons">
         <navigator wx:for="{{day.lessons}}" wx:key="id" class="home-lesson" url="/pages/public-schedule/index?day={{day.date}}" hover-class="press">
-          <view class="lesson-hours">{{item.hours}}<text wx:if="{{item.hasStarted}}" class="started-label">已开课</text></view>
-          <view class="home-course-title">{{item.title}}</view>
+          <view class="lesson-hours">{{item.hours}}<text class="kind-tag">{{hr.source(item.classKind)}}</text></view>
+          <view class="home-course-title">{{item.title}} <text wx:if="{{item.hasStarted}}" class="started-label">已开课</text></view>
           <view class="home-course-detail">{{item.coachLabel}} · {{item.venue}}</view>
         </navigator>
       </view>

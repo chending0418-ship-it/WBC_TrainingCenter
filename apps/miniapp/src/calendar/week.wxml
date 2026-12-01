@@ -12,7 +12,7 @@
     </view>
     <view wx:if="{{showDays}}" class="week-strip">
       <button wx:for="{{dates}}" wx:key="date" class="week-cell {{item.date === today ? 'is-today' : ''}}" data-date="{{item.date}}"
-        disabled="{{item.outside || busy}}" aria-label="{{item.date}} {{item.weekday}}，{{item.outside ? '未开放' : item.count + (bookingWeek ? ' 笔预约' : ' 节团课')}}"
+        disabled="{{item.outside || busy}}" aria-label="{{item.date}} {{item.weekday}}，{{item.outside ? '未开放' : item.count + (bookingWeek ? ' 笔预约' : ' 节课程')}}"
         bindtap="jumpDay" hover-class="press">
         <text class="cell-weekday">{{item.date === today ? '今天' : item.weekday}}</text>
         <text class="cell-date">{{item.day}}</text>

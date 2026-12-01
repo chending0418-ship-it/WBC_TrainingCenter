@@ -1,13 +1,15 @@
+import { chooseCoachPhoto, coachIdentity } from '../../lib/coach-avatar';
 import type { ManagedCoach } from '../../../../../packages/shared/contracts.js';
 import { errorMessage, RequestError } from '../../lib/client';
 import { allowPage, readVersion } from '../../lib/session';
 import { confirmAction, staffApi, staffWrite } from '../../lib/staff';
 
-type CoachEditor = {id:string;name:string;introduction:string;enabled:boolean};
+type CoachRow = ManagedCoach & {photo:string};
+type CoachEditor = {id:string;name:string;introduction:string;enabled:boolean; preview:string; image?:string};
 
 Page({
   data: {
-    authorized: false, loading: true, busy: false, error: '', saveError: '', sorting: false, orderChanged: false, draft: [] as ManagedCoach[], coaches: [] as ManagedCoach[],editor:null as CoachEditor|null
+    authorized: false, loading: true, busy: false, error: '', saveError: '', sorting: false, orderChanged: false, draft: [] as CoachRow[], coaches: [] as CoachRow[],editor:null as CoachEditor|null
   },
   coachVersion:0,
   onShow() {
@@ -18,7 +20,14 @@ Page({
   async load() {
     this.setData({ loading: !this.coachVersion, error: '' });
     try {
-      const coaches=await staffApi<ManagedCoach[]>('/coaches');
+      const rows=await staffApi<ManagedCoach[]>('/coaches');
+      const coaches=await Promise.all(rows.map(async coach => {
+        let photo=coachIdentity('',coach.avatarKey).avatarUrl;
+        if (photo && !coach.enabled) {
+          photo=(await staffApi<{image:string}>('/coaches/'+coach.id+'/photo/'+coach.avatarKey)).image;
+        }
+        return {...coach,photo};
+      }));
       this.coachVersion=readVersion('/api/admin/coaches');
       this.setData({coaches});
     } catch (error) {
@@ -64,7 +73,7 @@ Page({
   },
   edit(event: WechatMiniprogram.TouchEvent) {
     const coach = this.data.coaches.find(row => row.id === event.currentTarget.dataset.id);
-    this.setData({saveError:'',editor:{id:coach?.id||'',name:coach?.name||'',introduction:coach?.introduction||'',enabled:coach?.enabled??true}});
+    this.setData({saveError:'',editor:{id:coach?.id||'',name:coach?.name||'',introduction:coach?.introduction||'',preview:coach?.photo || '',enabled:coach?.enabled??true}});
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
   close() {
@@ -73,6 +82,16 @@ Page({
   change(event: WechatMiniprogram.Input) {
     this.setData({ ['editor.' + event.currentTarget.dataset.field]: event.detail.value, saveError: '' });
   },
+  async choosePhoto() {
+    if (this.data.busy || !this.data.editor) return;
+    this.setData({ busy:true });
+    try {
+      const { image, preview } = await chooseCoachPhoto();
+      this.setData({ 'editor.preview':preview, 'editor.image':image, saveError:'' });
+    } catch (error) {
+      if (!String((error as {errMsg?:string}).errMsg).includes('cancel')) this.setData({saveError:errorMessage(error)});
+    } finally { this.setData({busy:false}); }
+  },
   async save() {
     const editor = this.data.editor;
     if (!editor || this.data.busy) return;
@@ -80,7 +99,7 @@ Page({
     if (!name) return this.setData({ saveError: '请填写教练姓名。' });
     this.setData({ busy: true, saveError: '' });
     try {
-      const coach = {name,introduction:editor.introduction.trim()};
+      const coach = {name,image:editor.image,introduction:editor.introduction.trim()};
       if (editor.id) {
         await staffApi('/coaches/' + editor.id, 'PUT', { ...coach, enabled: editor.enabled });
       } else {

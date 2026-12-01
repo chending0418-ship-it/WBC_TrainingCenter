@@ -1,16 +1,16 @@
 <wxs src="../lib/hours.wxs" module="hr" />
 <template name="courseSummary">
-  <view class="agenda-line"><text class="agenda-time">{{item.hours}}</text><text wx:if="{{showBooking && item.unavailable}}" class="agenda-state">{{item.action}}</text><text wx:elif="{{item.hasStarted}}" class="agenda-state">已开课</text></view>
-  <text class="agenda-name">{{item.title}}</text>
-  <view class="agenda-note">{{hr.source(item.classKind)}} · {{item.venue}} · {{item.coachLabel}}{{item.courseTypeName && item.courseTypeName !== item.title ? ' · ' + item.courseTypeName : ''}}</view>
+  <view class="agenda-line"><text class="agenda-time">{{item.hours}}</text><text class="kind-tag">{{hr.source(item.classKind)}}</text></view>
+  <view class="course-title-line"><text class="agenda-name">{{item.title}}</text><text wx:if="{{showBooking && item.unavailable}}" class="agenda-state">{{item.action}}</text><text wx:elif="{{item.hasStarted}}" class="agenda-state">已开课</text></view>
+  <view class="agenda-note">{{item.venue}} · {{item.coachLabel}}</view>
 </template>
 
 <template name="groups">
   <view class="agenda-heading">
-    <text class="agenda-title" role="heading" aria-level="2">团课安排</text>
+    <text class="agenda-title" role="heading" aria-level="2">课程安排</text>
     <text class="agenda-count">{{groups.length}} 天有课 · 共 {{total}} 节</text>
   </view>
-  <view wx:if="{{!total}}" class="message">{{showBooking ? '本周暂无团课，可切换周次查看。' : '本周暂无已发布的团课。'}}</view>
+  <view wx:if="{{!total}}" class="message">{{showBooking ? '本周暂无课程，可切换周次查看。' : '本周暂无已发布的课程。'}}</view>
   <view wx:for="{{groups}}" wx:for-item="day" wx:key="date" id="agenda-{{day.date}}" class="agenda-day">
     <view class="agenda-stamp {{day.date === today ? 'stamp-today' : ''}}">
       <text class="stamp-number">{{day.day}}</text><text class="stamp-weekday">{{day.weekday}}</text>
@@ -25,12 +25,14 @@
         <view wx:else class="agenda-card">
           <template is="courseSummary" data="{{item, showBooking}}" />
           <view class="agenda-bottom">
-            <text class="agenda-facts">{{hr.source(item.classKind)}} · {{hr.h(item.points)}} 小时 · 余 {{item.capacity - item.bookedCount}}/{{item.capacity}} 位</text>
+            <text class="agenda-facts">课时费用 {{hr.h(item.points)}} 小时 · 余 {{item.capacity - item.bookedCount}}/{{item.capacity}} 位</text>
             <view class="agenda-buttons">
               <button class="agenda-action plan-action" data-id="{{item.id}}" bindtap="openPlan" disabled="{{booking}}" hover-class="press" aria-label="查看{{item.title}}的训练计划">详情</button>
-              <button wx:if="{{!item.unavailable}}" class="agenda-action reserve" data-id="{{item.id}}" bindtap="bookGroup" disabled="{{booking}}" hover-class="press" aria-label="预约{{item.title}}">预约</button>
+              <button wx:if="{{item.canCancel}}" class="agenda-action reserve" data-id="{{item.id}}" bindtap="cancelGroup" disabled="{{booking}}" hover-class="press" aria-label="取消{{item.title}}的预约">取消</button>
+              <button wx:elif="{{!item.unavailable}}" class="agenda-action reserve" data-id="{{item.id}}" bindtap="bookGroup" disabled="{{booking}}" hover-class="press" aria-label="预约{{item.title}}">预约</button>
             </view>
           </view>
+          <button wx:if="{{item.canBookOthers}}" class="agenda-action other-player" data-id="{{item.id}}" bindtap="bookGroup" disabled="{{booking}}">为其他队员预约</button>
         </view>
       </block>
     </view>

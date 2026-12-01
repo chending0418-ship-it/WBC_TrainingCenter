@@ -11,7 +11,7 @@ export function passExists(player: string, year: string) {
 }
 export function classKind(value: unknown): ClassKind {
   if (value !== 'LARGE' && value !== 'SMALL')
-    throw new ApiError(400, 'CLASS_KIND_REQUIRED', '请选择大团课或小班课');
+    throw new ApiError(400, 'CLASS_KIND_REQUIRED', '请选择大团队训练或精品小团课');
   return value;
 }
 
@@ -62,14 +62,14 @@ function bucket(db: DatabaseSync, player: string, source: HourSource, year: numb
       coalesce(-sum(CASE WHEN kind IN ('USE','CANCEL') OR (kind='ADJUST' AND delta<0)
         OR (kind='REVERSE' AND original IN (SELECT id FROM hour_entries WHERE player_id=? AND kind='ADJUST' AND delta<0))
         THEN delta ELSE 0 END),0) AS used
-      FROM hour_entries WHERE player_id=? AND source=? AND year=?`
+      FROM hour_entries WHERE player_id=? AND source=? AND (source<>'PASS' OR year=?)`
     )
     .get(player, player, source, year)!;
   const held = Number(
     db
       .prepare(
-        `SELECT coalesce(sum(points),0) AS n FROM bookings WHERE player_id=? AND hour_source=? AND hour_year=?
-    AND status='CONFIRMED' AND hour_settled=0 AND (approval_pending=0 OR starts_at>?)`
+        `SELECT coalesce(sum(points),0) AS n FROM bookings WHERE player_id=? AND hour_source=? AND (hour_source<>'PASS' OR hour_year=?)
+    AND status='CONFIRMED' AND hour_settled=0 AND (cancel_request_id IS NOT NULL OR approval_pending=0 OR starts_at>?)`
       )
       .get(player, source, year, now)?.n
   );
@@ -95,9 +95,9 @@ export function summaries(db: DatabaseSync, ids: string[], year: number, now: st
         -sum(CASE WHEN e.kind IN ('USE','CANCEL') OR (e.kind='ADJUST' AND e.delta<0)
           OR (e.kind='REVERSE' AND orig.kind='ADJUST' AND orig.delta<0) THEN e.delta ELSE 0 END) AS used
       FROM scope JOIN hour_entries e ON e.player_id=scope.id LEFT JOIN hour_entries orig ON orig.id=e.original
-      WHERE e.year=0 OR e.year=? GROUP BY e.player_id,e.source),
+      WHERE e.source<>'PASS' OR e.year=? GROUP BY e.player_id,e.source),
     holds AS (SELECT b.player_id,b.hour_source AS source,sum(b.points) AS held FROM scope JOIN bookings b ON b.player_id=scope.id
-      WHERE b.status='CONFIRMED' AND b.hour_settled=0 AND b.hour_year IN (0,?) AND (b.approval_pending=0 OR b.starts_at>?)
+      WHERE b.status='CONFIRMED' AND b.hour_settled=0 AND (b.hour_source<>'PASS' OR b.hour_year=?) AND (b.cancel_request_id IS NOT NULL OR b.approval_pending=0 OR b.starts_at>?)
       GROUP BY b.player_id,b.hour_source),
     sources(source) AS (VALUES ('PASS'),('LARGE'),('SMALL'))
     SELECT scope.id,sources.source,a.remaining,a.used,h.held,ap.year AS annual FROM scope CROSS JOIN sources
@@ -133,7 +133,7 @@ export function hoursPage(db: DatabaseSync, player: string, year: number, now: s
       `SELECT e.id,e.kind,e.source,e.year,e.delta,e.minutes,e.reason,e.created_at AS createdAt,
     e.original, orig.id AS reversedBy, coalesce(s.title,b.title) AS trainingTitle,coalesce(s.starts_at,b.starts_at) AS trainingStart
     FROM hour_entries e LEFT JOIN hour_entries orig ON orig.original=e.id LEFT JOIN bookings b ON b.id=e.booking_id
-    LEFT JOIN class_sessions s ON s.id=e.training_id WHERE e.player_id=? AND (e.year=? OR e.source='SMALL')
+    LEFT JOIN class_sessions s ON s.id=e.training_id WHERE e.player_id=? AND (e.year=? OR e.source<>'PASS')
     AND (? IS NULL OR e.id<?) ORDER BY e.id DESC LIMIT 26`
     )
     .all(player, year, before, before);
@@ -156,9 +156,9 @@ export function bookingEvent(
 }
 export function settleDue(db: DatabaseSync, now: string) {
   const due =
-    "hour_source IS NOT NULL AND status='CONFIRMED' AND approval_pending=0 AND hour_settled=0 AND ends_at<=?";
+    "hour_source IS NOT NULL AND status='CONFIRMED' AND approval_pending=0 AND hour_settled=0 AND cancel_request_id IS NULL AND ends_at<=?";
   const expired =
-    "hour_source IS NOT NULL AND status='CONFIRMED' AND approval_pending=1 AND hour_settled=0 AND starts_at<=?";
+    "hour_source IS NOT NULL AND status='CONFIRMED' AND approval_pending=1 AND hour_settled=0 AND cancel_request_id IS NULL AND starts_at<=?";
   if (
     !db
       .prepare(
@@ -194,7 +194,7 @@ export function postHours(
   const reason = requiredText(body.reason, 100);
   const kind = body.kind;
   let source = body.source,
-    year = source === 'SMALL' ? 0 : body.year,
+    year = source === 'SMALL' ? 0 : source === 'LARGE' ? trainingYear(now) : body.year,
     delta = 0,
     original: number | null = null,
     trainingId: string | null = null;
@@ -229,6 +229,8 @@ export function postHours(
     source = classKind(source);
     if (kind !== 'CREDIT' && kind !== 'ADJUST') throw new ApiError(400, 'INVALID_ENTRY', '请选择课时操作');
     delta = integer(body.minutes, kind === 'ADJUST' ? -600000 : 1, 600000, '课时数量须精确到分钟');
+    if (kind === 'CREDIT' && source === 'LARGE' && ![1200, 1800, 2400, 3000].includes(delta))
+      throw new ApiError(400, 'INVALID_PACK', '大团队训练可充值 20、30、40 或 50 小时');
     if (!delta) throw new ApiError(400, 'INVALID_ENTRY', '课时数量不能为零');
     if (body.trainingId) {
       trainingId = requiredText(body.trainingId);
@@ -240,8 +242,7 @@ export function postHours(
       if (
         kind !== 'ADJUST' ||
         delta >= 0 ||
-        !lesson ||
-        (source === 'LARGE' && trainingYear(String(lesson.starts_at)) !== year)
+        !lesson
       )
         throw new ApiError(400, 'INVALID_TRAINING', '请选择同一班型已结束的训练');
     }

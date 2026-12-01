@@ -11,12 +11,12 @@ const reports = {
       ORDER BY c.name, c.player_id` },
   bookings: { title: '预约历史', headers: ['队员姓名', '课程名称', '开始时间', '结束时间', '预约状态'],
     query: `SELECT c.name, b.title, strftime('%Y-%m-%d %H:%M', b.starts_at, '+8 hours'),
-      strftime('%Y-%m-%d %H:%M', b.ends_at, '+8 hours'), CASE (${bookingStatus}) WHEN 'PENDING' THEN '待确认'
-      WHEN 'CONFIRMED' THEN '已确认' WHEN 'REJECTED' THEN '已拒绝' ELSE '已取消' END
+      strftime('%Y-%m-%d %H:%M', b.ends_at, '+8 hours'), CASE WHEN b.cancel_request_id IS NOT NULL THEN '取消待审核' ELSE CASE (${bookingStatus}) WHEN 'PENDING' THEN '待确认'
+      WHEN 'CONFIRMED' THEN '已确认' WHEN 'REJECTED' THEN '已拒绝' ELSE '已取消' END END
       FROM bookings b JOIN children c ON c.player_id = b.player_id WHERE b.hour_source IS NOT NULL ORDER BY b.starts_at DESC, b.id` },
   deductions: { title:'课时扣减明细', headers:['队员','扣减时间','权益','年度','使用小时','原因','训练名称'],
     query:`SELECT c.name,strftime('%Y-%m-%d %H:%M',e.created_at,'+8 hours'),
-      CASE e.source WHEN 'PASS' THEN '大团课年卡' WHEN 'LARGE' THEN '大团课' ELSE '小班课' END,
+      CASE e.source WHEN 'PASS' THEN '大团队训练年卡' WHEN 'LARGE' THEN '大团队训练' ELSE '精品小团课' END,
       nullif(e.year,0),round(-e.delta/60.0,4),e.reason,coalesce(s.title,b.title)
       FROM hour_entries e JOIN children c ON c.player_id=e.player_id LEFT JOIN bookings b ON b.id=e.booking_id
       LEFT JOIN class_sessions s ON s.id=e.training_id WHERE e.delta<0 ORDER BY e.id DESC` }

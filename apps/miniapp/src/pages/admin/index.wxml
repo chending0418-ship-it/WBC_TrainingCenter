@@ -9,9 +9,9 @@
     </view>
   </view>
   <view class="overview">
-    <view class="metric"><text>大团课班次</text><text>{{loading || error ? '—' : groupCount}}</text></view>
-    <view class="metric"><text>团课已占名额</text><text>{{loading || error ? '—' : occupied}}</text></view>
-    <view class="metric"><text>小班课班次</text><text>{{loading || error ? '—' : privateCount}}</text></view>
+    <view class="metric"><text>大团队训练班次</text><text>{{loading || error ? '—' : groupCount}}</text></view>
+    <view class="metric"><text>课程已占名额</text><text>{{loading || error ? '—' : occupied}}</text></view>
+    <view class="metric"><text>精品小团课班次</text><text>{{loading || error ? '—' : privateCount}}</text></view>
   </view>
   <view wx:if="{{error}}" class="message">
     <view>周统计更新失败。{{error}}</view>
@@ -27,7 +27,7 @@
       <view wx:for="{{days}}" wx:key="date" wx:for-item="day">
         <view class="week-day">{{day.label}}</view>
         <view wx:for="{{day.lessons}}" wx:key="id" class="week-lesson">
-          <text>{{item.time}}</text><view>{{item.title}}<view class="muted">{{item.venue}}</view></view>
+          <text>{{item.time}}</text><view>{{item.title}} <text class="kind-tag">{{item.kind}}</text><view class="muted">{{item.venue}}</view></view>
         </view>
       </view>
     </view>

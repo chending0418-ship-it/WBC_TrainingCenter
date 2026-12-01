@@ -1,6 +1,6 @@
 import type { CoachLesson, CoachSchedule } from '../../../../../packages/shared/contracts.js';
 import { addDays } from '../../lib/private-availability';
-import { coachIdentity } from '../../lib/coach-avatar';
+import { chooseCoachPhoto, coachIdentity } from '../../lib/coach-avatar';
 import { errorMessage } from '../../lib/request';
 import { canSwitchRole, switchRole, allowPage, roleRequest, readVersion, invalidateRead, hasFreshRead } from '../../lib/session';
 import { dateLabel, localTimestamp, timeRange } from '../../lib/display';
@@ -57,6 +57,18 @@ Page({
       wx.stopPullDownRefresh();
     }
   },
+  async setPhoto() {
+    if (!this.data.hasProfile || this.data.uploading) return;
+    this.setData({uploading:true});
+    try {
+      const {image} = await chooseCoachPhoto();
+      const {avatarKey} = await roleRequest<{avatarKey:string}>('COACH', '/api/coach/me/avatar','PUT',{image});
+      this.setData({'identity.avatarUrl':coachIdentity('',avatarKey).avatarUrl});
+      wx.showToast({title:'照片已保存'});
+    } catch (error) {
+      if (!String((error as {errMsg?:string}).errMsg).includes('cancel')) wx.showToast({title:errorMessage(error),icon:'none'});
+    } finally { this.setData({uploading:false}); }
+  },
   togglePlan(event: WechatMiniprogram.TouchEvent) {
     const key = event.currentTarget.dataset.key;
     this.setData({ expandedPlan: this.data.expandedPlan === key ? '' : key });
@@ -89,7 +101,7 @@ Page({
       if (current !== this.requestNumber) return;
       this.shownVersion = readVersion(path);
       this.setData({
-        period, loading: false, error: '', identity: coachIdentity(result.coachName, result.avatarKey), hasProfile: Boolean(result.coachName), weekStart: result.from, days: groupLessons(result.lessons),
+        period, loading: false, error: '', identity: coachIdentity(result.coachName, result.avatarKey, result.surname), hasProfile: Boolean(result.coachName), weekStart: result.from, days: groupLessons(result.lessons),
         rangeLabel: result.from === result.to ? dateLabel(result.from) : dateLabel(result.from) + ' – ' + dateLabel(result.to)
       });
     } catch (error) {

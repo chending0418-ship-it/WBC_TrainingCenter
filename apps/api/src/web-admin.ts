@@ -26,7 +26,7 @@ export function registerWebAdmin(app: FastifyInstance, clock: () => Date, demo: 
   }
   for (const path of [root, root + '/']) {
     app.get(path, async (_request, reply) => {
-      reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+      reply.header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
       return reply.type(mime.html).send(await asset('index', 'html'));
     });
   }
@@ -73,6 +73,7 @@ export function registerWebAdmin(app: FastifyInstance, clock: () => Date, demo: 
 // Keep browser assets and requests under the same public reverse-proxy prefix.
 export function webAdminUrl(url: string) {
   const prefix = root + '/api/';
+  if (url.startsWith(root + '/coach-avatars/')) return '/api' + url.slice(root.length);
   if (!url.startsWith(prefix)) return url;
   const suffix = url.slice(prefix.length);
   return suffix.split('?')[0] === 'session' ? url : '/api/admin/' + suffix;

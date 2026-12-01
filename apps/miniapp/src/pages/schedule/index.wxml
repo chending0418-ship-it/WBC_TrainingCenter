@@ -1,7 +1,7 @@
 <wxs src="../../lib/hours.wxs" module="hr" />
 <import src="../../calendar/week.wxml" />
 <import src="../../calendar/groups.wxml" />
-<page-meta page-style="{{playerPrompt || detail || confirmation || registrationPrompt ? 'overflow: hidden' : ''}}" />
+<page-meta page-style="{{cancelPrompt || playerPrompt || detail || confirmation || registrationPrompt ? 'overflow: hidden' : ''}}" />
 <view wx:if="{{authorized}}" class="page-shell parent-tab-page calendar-page">
   <announcement-peek id="clubNotice" />
 
@@ -33,6 +33,13 @@
       <scroll-view scroll-y class="detail-scroll"><text class="detail-text">{{detail.body}}</text></scroll-view>
     </view>
   </view>
+  <view wx:if="{{cancelPrompt}}" class="quote-overlay">
+    <view class="quote-dialog" aria-role="dialog" aria-label="选择取消预约的队员">
+      <view class="detail-heading"><text class="card-title">为哪位队员取消预约？</text><button class="button quiet row-action" bindtap="closeCancellation">返回</button></view>
+      <view class="chooser-course">{{cancelPrompt.course.title}}</view>
+      <scroll-view class="chooser-list" scroll-y><button wx:for="{{cancelPrompt.rows}}" wx:key="id" class="chooser-row" data-id="{{item.id}}" bindtap="pickCancellation">{{item.playerName}}<view class="chooser-chevron"></view></button></scroll-view>
+    </view>
+  </view>
   <view wx:if="{{playerPrompt}}" class="quote-overlay">
     <view class="quote-dialog" aria-role="dialog" aria-label="选择预约队员">
       <view class="detail-heading"><text class="card-title">为哪位队员预约？</text>
@@ -40,7 +47,7 @@
       <view class="chooser-course">{{playerPrompt.title}}</view>
       <scroll-view class="chooser-list" scroll-y>
         <button wx:for="{{playerPrompt.players}}" wx:key="id" class="chooser-row" data-id="{{item.id}}" bindtap="pickBookingPlayer" hover-class="press">
-          <view class="chooser-info"><view class="chooser-top"><text class="chooser-name">{{item.name}}</text><image wx:if="{{item.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团课年卡" /><text wx:if="{{item.jerseyNumber}}" class="chooser-jersey">#{{item.jerseyNumber}}</text></view><view class="card-note">{{item.funding}}</view></view><view class="chooser-chevron"></view>
+          <view class="chooser-info"><view class="chooser-top"><text class="chooser-name">{{item.name}}</text><image wx:if="{{item.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" /><text wx:if="{{item.jerseyNumber}}" class="chooser-jersey">#{{item.jerseyNumber}}</text></view><view class="card-note">{{item.funding}}</view></view><view class="chooser-chevron"></view>
         </button>
       </scroll-view>
     </view>
@@ -64,8 +71,8 @@
         <text>教练</text><text>{{confirmation.coach}}</text>
         <text>训练场地</text><text>{{confirmation.venue}}</text>
         <text>使用权益</text><text>{{confirmation.funding}}</text>
-        <text>课程时长</text><text>{{hr.h(confirmation.points)}} 小时</text>
-      </view><view class="card-note">{{confirmation.usingPass ? '年卡覆盖本节课，结束后计入本年度已用。' : '预约后占用课时，课程结束后结算。缺席照常扣时。'}}取消请至少提前 6 小时联系俱乐部管理员。{{confirmation.refund}}</view>
+        <text>课时费用</text><text>{{hr.h(confirmation.points)}} 小时</text>
+      </view><view class="card-note">{{confirmation.usingPass ? '年卡覆盖本节课，结束后计入本年度已用。' : '预约后占用课时，课程结束后结算。缺席照常扣时。'}}取消请最晚在开课前 24 小时提交申请。{{confirmation.refund}}</view>
       <view class="quote-actions">
         <button class="button quiet" bindtap="dismissQuote" disabled="{{booking}}" hover-class="press">取消</button>
         <button class="button" bindtap="submitQuote" disabled="{{booking || confirmation.insufficient}}" loading="{{booking}}" hover-class="press">{{confirmation.insufficient ? '可约课时不足' : '提交申请'}}</button>

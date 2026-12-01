@@ -1,4 +1,24 @@
-import { box, buttons, confirmAction, field, html, link, select, submit, table, title } from './ui.js';
+import { box, buttons, confirmAction, field, html, link, submit, table, title } from './ui.js';
+
+function coachIdentity(row) {
+  return html`<span class="coach-id">${row.avatarKey && row.enabled
+    ? html`<img class="coach-thumb" loading="lazy" alt="" src="/wbctraining/admin/coach-avatars/${row.avatarKey}">`
+    : html`<span class="coach-thumb surname" data-coach="${row.id}">${row.surname}</span>`}<span>${row.name}</span></span>`;
+}
+// Stopped coaches' photos are only available to signed-in administrators.
+async function showPrivatePhotos(ctx, root, rows) {
+  for (const row of rows.filter(c => !c.enabled && c.avatarKey)) {
+    const cell = root.querySelector('[data-coach="'+CSS.escape(row.id)+'"]');
+    if (!cell) continue;
+    try {
+      const {image} = await ctx.api('/coaches/'+encodeURIComponent(row.id)+'/photo/'+row.avatarKey);
+      if (!ctx.active() || !cell.isConnected) continue;
+      const photo = document.createElement('img');
+      photo.className='coach-thumb'; photo.alt=''; photo.src=image;
+      cell.replaceWith(photo);
+    } catch { /* The surname remains visible if a photo cannot load. */ }
+  }
+}
 
 function coachDraft(row) {return {name:row.name.trim(),introduction:(row.introduction || '').trim()};}
 export async function coaches(ctx) {
@@ -7,12 +27,13 @@ export async function coaches(ctx) {
 
 function coachList(ctx, rows) {
   const columns=['姓名','教练介绍','状态','操作'];
-  const records=rows.map(row=>[row.name,row.introduction || '待补充',row.enabled?'已启用':'已停用',
+  const records=rows.map(row=>[coachIdentity(row),row.introduction || '待补充',row.enabled?'已启用':'已停用',
     html`<div class="coach-row-actions">${link('编辑资料','editCoach',{id:row.id})}
     <button class="txt" type="button" data-toggle="${row.id}">${row.enabled?'停用':'启用'}</button></div>`]);
   const root = ctx.show(html`${title('教练管理', link('＋ 新增教练', 'editCoach', {}, 'wb'))}
     ${box('教练名单', table(columns, records, '还没有教练。'), rows.length > 1 ? html`<button type="button" class="wb outline" data-sort>调整展示顺序</button>` : '')}`);
   if (!root) return;
+  void showPrivatePhotos(ctx,root,rows);
   root.onclick = event => {
     if (event.target.closest('[data-sort]')) return coachOrder(ctx, rows);
     const button = event.target.closest('button[data-toggle]');
@@ -42,12 +63,13 @@ function coachOrder(ctx, rows) {
   if (!root) return;
   const save = root.querySelector('[data-save]');
   function draw() {
-    const records = draft.map((coach, i) => [i + 1, coach.name, coach.enabled ? '已启用' : '已停用',
+    const records = draft.map((coach, i) => [i + 1, coachIdentity(coach), coach.enabled ? '已启用' : '已停用',
       html`<div class="coach-row-actions">
         <button class="txt" type="button" aria-label="上移${coach.name}" data-index="${i}" data-step="-1" ${i === 0 ? 'disabled' : ''}>上移</button>
         <button class="txt" type="button" aria-label="下移${coach.name}" data-index="${i}" data-step="1" ${i === draft.length - 1 ? 'disabled' : ''}>下移</button>
       </div>`]);
     root.querySelector('[data-order-list]').innerHTML = box('教练名单', table(['顺序','姓名','状态','调整顺序'], records)).value;
+    void showPrivatePhotos(ctx,root,draft);
     save.disabled = draft.every((coach, i) => coach.id === expected[i]);
   }
   draw();
@@ -70,6 +92,22 @@ function coachOrder(ctx, rows) {
   };
 }
 
+async function readPhoto(file) {
+  if (!file?.size) return undefined;
+  const bitmap = await createImageBitmap(file);
+  try {
+    const ratio = Math.min(1, 720 / Math.max(bitmap.width,bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1,Math.round(bitmap.width*ratio));
+    canvas.height = Math.max(1,Math.round(bitmap.height*ratio));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL('image/jpeg',0.8).split(',')[1];
+  } finally { bitmap.close(); }
+}
+
 export async function editCoach(ctx) {
   const id = ctx.query.get('id');
   const row=id ? await ctx.api('/coaches/'+encodeURIComponent(id)) : null;
@@ -77,16 +115,20 @@ export async function editCoach(ctx) {
   const headline = row ? '编辑教练' : '新增教练';
   const root = ctx.show(html`${title(headline, link('返回教练管理', 'coaches'))}<form class="coach-edit-form">
     ${box('教练资料', html`<div class="form-grid form-pad">
+      ${row ? coachIdentity(row) : ''}
+      <label class="w-field"><span>教练照片</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
       ${field('教练姓名', 'name', row?.name, { maxLength: 40 })}
       <label class="w-field plan-field"><span>教练介绍（选填）</span><textarea name="introduction" rows="4" maxlength="500"
         placeholder="填写教练经历或擅长的训练项目">${row?.introduction}</textarea></label></div>`)}
     ${buttons(link('取消', 'coaches', {}, 'wb outline'), submit('保存教练'))}</form>`);
   if (!root) return;
+  if (row) void showPrivatePhotos(ctx,root,[row]);
   const form = root.querySelector('form');
   form.onsubmit = event => {
     event.preventDefault();
     const draft = coachDraft(Object.fromEntries(new FormData(form)));
     ctx.perform(async () => {
+      const image = await readPhoto(form.elements.photo.files[0]);
       if (row) {
         const latest = await ctx.api('/coaches/' + encodeURIComponent(id), true);
         if (!latest) throw Error('未找到这位教练。');
@@ -95,65 +137,14 @@ export async function editCoach(ctx) {
         if (updates.some(([key, value]) => latest[key] !== saved[key] && latest[key] !== value)) {
           throw Error('教练资料已被更新，请返回教练管理核对后再保存。');
         }
-        if (updates.length) await ctx.write('/coaches/' + encodeURIComponent(id), 'PUT', {
-          ...coachDraft(latest), ...Object.fromEntries(updates), enabled: latest.enabled
+        if (image && latest.avatarKey !== row.avatarKey) throw Error('教练照片已更新，请重新打开资料');
+        if (image || updates.length) await ctx.write('/coaches/' + encodeURIComponent(id), 'PUT', {
+          ...coachDraft(latest), ...Object.fromEntries(updates), image, enabled: latest.enabled
         });
       } else {
-        await ctx.write('/coaches', 'POST', draft, true);
+        await ctx.write('/coaches', 'POST', {...draft,image}, true);
       }
       if (ctx.active()) { ctx.notice('教练资料已保存'); ctx.navigate('coaches'); }
     });
   };
-}
-
-function courseTypeEditor(ctx, type) {
-  const root = ctx.show(html`${title(type ? '编辑课程类型' : '新增课程类型', link('返回课程类型', 'courseTypes'))}<form class="coach-edit-form">
-    ${box('类型设置', html`<div class="form-grid form-pad">${field('类型名称', 'name', type?.name, { maxLength: 50 })}
-      ${field('每位教练最多带几名学员', 'maxStudents', type?.maxStudents, { type: 'number', min: 1, max: 500 })}</div>`)}
-    ${box('取消退还', html`<div class="form-pad"><div class="form-grid">
-      ${select('退还方式', 'refund', [['partial', '按比例退还'], ['full', '全额退还']], type?.refundPercent === 100 ? 'full' : 'partial')}
-      <label class="w-field"><span>退还比例（%）</span><input type="number" name="refundPercent" min="0" max="99.99"
-        step="0.01" value="${type?.refundPercent === 100 ? 0 : type?.refundPercent}" placeholder="不退还填 0" required></label></div>
-      <p class="quiet-text">${type ? '保存后，新排课使用新规则。已排课程和预约保留原规则。' : '取消预约时按比例退回课时，精确到整分钟。'}</p></div>`)}
-    ${buttons(link('取消', 'courseTypes', {}, 'wb outline'), submit('保存类型'))}</form>`);
-  if (!root) return;
-  const form = root.querySelector('form');
-  const { refund, refundPercent } = form.elements;
-  refund.onchange = () => {
-    refundPercent.disabled = refund.value === 'full';
-    refundPercent.closest('label').hidden = refundPercent.disabled;
-  };
-  refund.onchange();
-  form.onsubmit = event => {
-    event.preventDefault();
-    const data = Object.fromEntries(new FormData(form));
-    ctx.perform(async () => {
-      await ctx.write(type ? '/course-types/' + type.id : '/course-types', type ? 'PUT' : 'POST', { name: data.name.trim(), maxStudents: Number(data.maxStudents),
-        refundPercent: data.refund === 'full' ? 100 : Number(data.refundPercent) }, true);
-      if (ctx.active()) { ctx.notice(type ? '课程类型已更新' : '课程类型已新增'); ctx.navigate('courseTypes'); }
-    });
-  };
-}
-
-export async function courseTypes(ctx) {
-  if (ctx.query.get('new') === '1') return courseTypeEditor(ctx);
-  const types = await ctx.api('/course-types', true);
-  const editId = ctx.query.get('edit');
-  if (editId) {
-    const type = types.find(item => item.id === editId);
-    if (!type) throw Error('类型已修改或删除，请返回课程类型列表。');
-    return courseTypeEditor(ctx, type);
-  }
-  const rows = types.map(type => [type.name, type.maxStudents + ' 人',
-    type.refundPercent === 100 ? '全额退还' : type.refundPercent === 0 ? '不退还' : '退还 ' + type.refundPercent + '%',
-    html`${link('编辑', 'courseTypes', { edit: type.id })} <button type="button" class="txt" data-remove="${type.id}">删除</button>`]);
-  const root = ctx.show(html`${title('课程类型', link('＋ 新增课程类型', 'courseTypes', { new: 1 }, 'wb'))}
-    ${box('类型列表', table(['类型名称', '每位教练人数上限', '取消退还', '操作'], rows, '暂无课程类型。'))}`);
-  if (!root) return;
-  for (const button of root.querySelectorAll('[data-remove]')) button.onclick = () => ctx.perform(async () => {
-    const type = types.find(item => item.id === button.dataset.remove);
-    if (!await confirmAction('删除课程类型', '删除「' + type.name + '」后，新排课无法选择该类型。已排课程和预约保留原规则。')) return;
-    await ctx.write('/course-types/' + type.id, 'DELETE', {});
-    if (ctx.active()) { ctx.notice('课程类型已删除'); ctx.refresh(); }
-  });
 }

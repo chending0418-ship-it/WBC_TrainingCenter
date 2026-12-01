@@ -4,7 +4,7 @@ import { staffApi, staffWrite, confirmAction } from '../../lib/staff';
 import { errorMessage } from '../../lib/client';
 import { datetime } from '../../lib/display';
 
-const modes = ['开通大团课年卡', '增加大团课课时', '增加小班课课时', '调整大团课课时', '调整小班课课时'];
+const modes = ['开通大团队训练年卡', '增加大团队训练课时', '增加精品小团课课时', '调整大团队训练课时', '调整精品小团课课时'];
 const sources = ['PASS', 'LARGE', 'SMALL', 'LARGE', 'SMALL'];
 type Entry = HourAccount['entries'][number] & { date: string; undo: boolean };
 Page({
@@ -22,6 +22,7 @@ Page({
     credits: modes.slice(0, 3),
     adjustments: modes.slice(3),
     mode: 0,
+    packs:[20,30,40,50],
     amount: '',
     reason: '',
     busy: false,
@@ -44,7 +45,7 @@ Page({
     const mode = o.mode === 'adjust' ? 3 : Math.max(0, Math.min(4, Number(o.mode) || 0));
     this.setData({
       id: o.userId || '',
-      mode,
+      mode, amount: mode===1?'20':'',
       form: o.form === '1',
       adjusting: mode >= 3,
       original: Number(o.original) || 0,
@@ -89,7 +90,7 @@ Page({
             currentAnnual: false,
             summary: null,
             original: 0,
-            amount: '',
+            amount: this.data.mode===1?'20':'',
             reason: '',
             rows: [],
             next: null
@@ -122,12 +123,15 @@ Page({
         original
     });
   },
+  selectPack(e:WechatMiniprogram.PickerChange) {
+    this.setData({amount:String(this.data.packs[Number(e.detail.value)])});
+  },
   selectMode(e: WechatMiniprogram.PickerChange) {
     this.setData({
       mode: Number(e.detail.value) + (this.data.adjusting ? 3 : 0),
       original: 0,
       reason: '',
-      amount: ''
+      amount: !this.data.adjusting && Number(e.detail.value)===1?'20':''
     });
   },
   change(e: WechatMiniprogram.Input) {
@@ -215,7 +219,7 @@ Page({
           action,
           name +
             ' · ' +
-            (sources[mode] === 'SMALL' ? '' : year + ' 年 · ') +
+            (mode===0 ? year + ' 年 · ' : '') +
             action +
             (original || !mode ? '' : ' ' + amount + ' 小时'),
           '确认'

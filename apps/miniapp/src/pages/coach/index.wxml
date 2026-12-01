@@ -3,7 +3,8 @@
   <text class="page-title" role="heading" aria-level="1">授课日程</text>
   <view class="row-line coach-toolbar">
     <view wx:if="{{!loading && !error && !hasProfile}}" class="muted">尚未绑定本人教练档案。</view>
-    <text wx:if="{{hasProfile}}" class="row-name">{{identity.label}}</text>
+    <button wx:if="{{hasProfile}}" class="button quiet" bindtap="setPhoto" disabled="{{uploading}}">{{identity.avatarUrl ? '更换照片' : '添加照片'}}</button>
+    <view wx:if="{{hasProfile}}" class="coach-id"><image wx:if="{{identity.avatarUrl}}" class="coach-thumb" mode="aspectFill" src="{{identity.avatarUrl}}" /><text wx:else class="coach-thumb surname">{{identity.initial}}</text><text class="row-name">{{identity.label}}</text></view>
     <button wx:if="{{canSwitch}}" class="button quiet role-link" bindtap="switchRole" hover-class="press">切换角色</button>
   </view>
   <view class="section-actions review-tabs">
@@ -30,10 +31,10 @@
     <view wx:for="{{days}}" wx:key="date" wx:for-item="day">
       <view wx:if="{{period === 'week'}}" class="section-title" role="heading" aria-level="2">{{day.label}}</view>
       <view wx:for="{{day.lessons}}" wx:key="key" class="lesson-card">
-        <view class="review-time-line"><text class="card-time">{{item.hours}}</text><text class="card-state">{{hr.source(item.classKind || item.source)}}</text></view>
+        <view class="review-time-line"><text class="card-time">{{item.hours}}</text><text class="kind-tag">{{hr.source(item.classKind || item.source)}}</text></view>
         <view class="card-head"><text class="card-title">{{item.title}}</text></view>
         <view class="card-note">{{item.venue}}</view>
-        <view class="card-footer coach-roster"><text>已预约 {{item.bookedCount}} 人</text><view wx:for="{{item.attendees}}" wx:for-item="member" wx:key="index">{{member.name}}<image wx:if="{{member.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团课年卡" /></view></view>
+        <view class="card-footer coach-roster"><text>已预约 {{item.bookedCount}} 人</text><view wx:for="{{item.attendees}}" wx:for-item="member" wx:key="index">{{member.name}}<image wx:if="{{member.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" /></view></view>
         <view wx:if="{{item.trainingPlan}}" class="plan-block">
           <view class="plan-heading"><text>训练计划</text>
             <button class="plan-toggle" data-key="{{item.key}}" bindtap="togglePlan" aria-expanded="{{expandedPlan === item.key}}" hover-class="press">{{expandedPlan === item.key ? '收起计划' : '查看完整计划'}}</button>

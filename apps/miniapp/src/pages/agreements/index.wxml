@@ -4,7 +4,7 @@
   <view class="section-title" role="heading" aria-level="2">预约与课时</view>
   <view class="copy-row">
     <view>提交申请会占用相应课时。管理员确认后，课程结束时自动结算，缺席照常扣时。申请被拒后释放全部占用。</view>
-    <view>如需取消已确认的预约，请在开课前至少 6 小时联系俱乐部管理员。课时按预约时的退还比例退回原账户。大团课年卡和另购课时仅在所选自然年内有效，小班课课时用完为止。</view>
+    <view>家长可在「我的预约」最晚提前 24 小时申请取消。俱乐部管理员同意后，释放全部占用课时。大团队训练年卡在所选自然年内有效，另购大团队训练和精品小团课课时均用完为止。</view>
   </view>
   <view class="section-title" role="heading" aria-level="2">资料怎么使用</view>
   <view class="copy-row">
