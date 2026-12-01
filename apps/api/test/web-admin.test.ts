@@ -24,6 +24,22 @@ test('Web 管理端静态资源可访问，生产数据需要独立管理员凭�
   assert.equal((await app.inject({ url: base + '/api/overview', headers })).statusCode, 401);
 });
 
+test('队员年卡徽章在两种 Web 后台入口都能加载 SVG', async context => {
+  const app = createApp(openDatabase(':memory:'));
+  context.after(() => app.close());
+  const { annualBadge } = await import(new URL('../../web-admin/ui.js', import.meta.url).href);
+  assert.equal(annualBadge(false), '');
+  const src = /src="([^"]+)"/.exec(annualBadge(true).value)?.[1];
+  assert.ok(src);
+  for (const entry of [base, base + '/']) {
+    const asset: URL = new URL(src, 'https://example.org' + entry + '#people');
+    const response = await app.inject(asset.pathname);
+    assert.equal(response.statusCode, 200, asset.pathname);
+    assert.match(String(response.headers['content-type']), /^image\/svg\+xml/);
+    assert.match(response.body, /<svg\b/);
+  }
+});
+
 test('生产环境未配置 Web 密码时关闭密码登录', async context => {
   const app = createApp(openDatabase(':memory:'), undefined, { demo: false });
   context.after(() => app.close());
