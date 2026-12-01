@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypt
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ClassDraft, ClassPlan, CourseType, ManagedBooking, ManagedUser } from '../../../packages/shared/contracts.js';
-import { ApiError, bookingStatus, cancellationLeadMs, templateAllowsBooking } from './booking.ts';
+import { ApiError, bookingStatus, templateAllowsBooking } from './booking.ts';
 import type { bookingService } from './booking.ts';
 import { sessionRoster } from './class-coaches.ts';
 import { audit, transaction } from './database.ts';
@@ -15,7 +15,7 @@ import { registrations, reviewRegistration } from './registration.ts';
 import { roleSessions } from './role-session.ts';
 import { businessExport } from './business-export.ts';
 import { accountRoles, saveRoles } from './account-roles.ts';
-import { addCoach, coachDraft, listCoaches, reorderCoaches, updateCoach } from './staff-coaches.ts';
+import { addCoach, coachPhoto, coachDraft, listCoaches, reorderCoaches, updateCoach } from './staff-coaches.ts';
 import { pastTrainingSql, ledgerChoices } from './staff-ledger.ts';
 import type { staffSchedule } from './staff-schedule.ts';
 import { addDays, dateAt, venueDate, weekday } from './time.ts';
@@ -48,7 +48,9 @@ function classDraft(body: Record<string, unknown>): ClassDraft {
     venue: requiredText(body.venue, 50), date: dateInput(body.date),
     startMinute: integer(body.startMinute, 0, 1440 - duration, '课程须在同一天结束'),
     duration, capacity: integer(body.capacity, 1, 500, '容量须为 1 至 500 人'),
-    points: duration, classKind:classKind(body.classKind)
+    points: body.chargeMinutes === undefined ? Math.max(30,duration) :
+      integer(body.chargeMinutes, 30, Number.MAX_SAFE_INTEGER, '本课程课时费用至少 0.5 小时，须能换算为整分钟'),
+    ...(body.chargeMinutes === undefined ? {} : {chargeMinutes:Number(body.chargeMinutes)}), classKind:classKind(body.classKind)
   };
 }
 
@@ -166,11 +168,11 @@ export function registerStaffRoutes(
       const date = venueDate(now);
       if (object(request.query).queue === '1') {
         const applications = db.prepare("SELECT count(*) AS total,min(submitted_at) AS first FROM registrations WHERE status='PENDING'").get();
-        const bookings = db.prepare("SELECT count(*) AS total,min(starts_at) AS first FROM bookings WHERE status='CONFIRMED' AND approval_pending=1 AND starts_at>?").get(now);
+        const bookings = db.prepare("SELECT count(*) AS total,min(starts_at) AS first FROM bookings WHERE status='CONFIRMED' AND (cancel_request_id IS NOT NULL OR (approval_pending=1 AND starts_at>?))").get(now);
         return { applications,bookings };
       }
       const pending = db.prepare(`
-        SELECT COUNT(*) AS total FROM bookings WHERE status = 'CONFIRMED' AND approval_pending = 1 AND starts_at > ?
+        SELECT COUNT(*) AS total FROM bookings WHERE status = 'CONFIRMED' AND (cancel_request_id IS NOT NULL OR (approval_pending = 1 AND starts_at > ?))
       `).get(now);
       const starts = dateAt(date);
       const ends = dateAt(addDays(date, 1));
@@ -190,21 +192,28 @@ export function registerStaffRoutes(
       reorderCoaches(db, object(request.body), actor(request), clock().toISOString());
       return reply.code(204).send();
     });
+    routes.get('/coaches/:id/photo/:key', async request => {
+      const {id,key} = object(request.params);
+      const row = db.prepare('SELECT avatar_jpeg FROM coaches WHERE id=? AND avatar_key=?').get(requiredText(id),requiredText(key,64));
+      if (!row) throw new ApiError(404,'NOT_FOUND','未找到教练照片');
+      return {image:'data:image/jpeg;base64,'+Buffer.from(row.avatar_jpeg as Uint8Array).toString('base64')};
+    });
     routes.get('/coaches/:id', async request => {
       const coach = listCoaches(db, requiredText(object(request.params).id))[0];
       if (!coach) throw new ApiError(404,'NOT_FOUND','未找到该教练');
       return coach;
     });
-    routes.post('/coaches', async request => {
+    routes.post('/coaches', { bodyLimit: 512 * 1024 }, async request => {
       const body = object(request.body);
       const draft = coachDraft(body);
-      return safeWrite(requiredText(body.requestKey), 'COACH_CREATED', draft,
-        () => addCoach(db, draft, actor(request), clock().toISOString()));
+      const photo = await coachPhoto(body.image);
+      return safeWrite(requiredText(body.requestKey), 'COACH_CREATED', {...draft, avatarKey:photo?.key},
+        () => addCoach(db, draft, actor(request), clock().toISOString(), photo));
     });
-    routes.put('/coaches/:id', async (request, reply) => {
+    routes.put('/coaches/:id', { bodyLimit: 512 * 1024 }, async (request, reply) => {
       const body = object(request.body);
       if (typeof body.enabled !== 'boolean') throw new ApiError(400, 'VALIDATION_ERROR', '请选择教练状态');
-      updateCoach(db, requiredText(object(request.params).id), coachDraft(body), body.enabled, actor(request), clock().toISOString());
+      updateCoach(db, requiredText(object(request.params).id), coachDraft(body), body.enabled, actor(request), clock().toISOString(), await coachPhoto(body.image));
       return reply.code(204).send();
     });
     routes.get('/course-types', async () => db.prepare(`
@@ -362,19 +371,19 @@ export function registerStaffRoutes(
       const weekly = !pendingOnly && query.view === 'week';
       const start = weekly ? addDays(date, -((weekday(date) + 6) % 7)) : date;
       const rows = db.prepare(`
-        SELECT b.id, b.type,b.hour_source AS source,b.hour_year AS hourYear, ${passExists('b.player_id',"CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)")} AS annual, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, b.points, b.player_id AS userId,
-          b.starts_at AS startsAt, b.ends_at AS endsAt, b.refund_points AS refundPoints, child.name AS childName,
+        SELECT b.id, b.cancel_request_id AS cancelRequestId, b.last_denied_cancel_id AS deniedCancelId, b.type,b.hour_source AS source,b.hour_year AS hourYear, ${passExists('b.player_id',"CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)")} AS annual, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, b.points, b.player_id AS userId,
+          b.starts_at AS startsAt, b.ends_at AS endsAt, CASE WHEN b.status='CONFIRMED' THEN b.points ELSE b.refund_points END AS refundPoints, child.name AS childName,
           EXISTS(SELECT 1 FROM audit_logs WHERE entity_id = b.id AND action = 'BOOKING_CREATED') AS staffCreated,
           EXISTS(SELECT 1 FROM audit_logs WHERE entity_id = b.id AND action = 'BOOKING_CANCELLED') AS staffCancelled
         FROM bookings b JOIN coaches c ON c.id = b.coach_id JOIN children child ON child.player_id = b.player_id
-        WHERE b.hour_source IS NOT NULL AND ${pendingOnly ? "b.status = 'CONFIRMED' AND b.approval_pending = 1 AND b.starts_at > ?" : 'b.starts_at >= ? AND b.starts_at < ?'}
+        WHERE b.hour_source IS NOT NULL AND ${pendingOnly ? "b.status = 'CONFIRMED' AND (b.cancel_request_id IS NOT NULL OR (b.approval_pending = 1 AND b.starts_at > ?))" : 'b.starts_at >= ? AND b.starts_at < ?'}
         ORDER BY b.starts_at, b.created_at
       `).all(...(pendingOnly ? [now] : [dateAt(start), dateAt(addDays(start, weekly ? 7 : 1))])) as unknown as
         (Omit<ManagedBooking, 'staffCreated' | 'staffCancelled' | 'canCancel' | 'canApprove'> &
           { staffCreated: number; staffCancelled: number })[];
       return rows.map(row => ({ ...row, staffCreated: !!row.staffCreated, staffCancelled: !!row.staffCancelled,
-        canCancel: row.status === 'CONFIRMED' && Date.parse(row.startsAt) - Date.parse(now) >= cancellationLeadMs,
-        canApprove: row.status === 'PENDING' && row.startsAt > now }));
+        canCancel: !row.cancelRequestId && row.status === 'CONFIRMED' && row.startsAt > now,
+        canApprove: !row.cancelRequestId && row.status === 'PENDING' && row.startsAt > now }));
     });
     routes.post('/bookings/quote', async request => {
       const body = object(request.body);
@@ -389,6 +398,12 @@ export function registerStaffRoutes(
       return booking.book(userId, selection(body), 'staff:' + requiredText(body.requestKey), {
         staffActor: actor(request), staffVenue: body.type === 'PRIVATE' && body.venue !== undefined ? requiredText(body.venue,100) : undefined, expectedRevision: expectedRevision(body.expectedRevision)
       });
+    });
+    routes.post('/bookings/:id/cancellation', async (request, reply) => {
+      const body = object(request.body);
+      if (body.decision !== 'APPROVE' && body.decision !== 'DENY') throw new ApiError(400, 'VALIDATION_ERROR', '请选择审核结果');
+      booking.reviewCancellation(requiredText(object(request.params).id), requiredText(body.requestId), body.decision === 'APPROVE', actor(request));
+      return reply.code(204).send();
     });
     routes.post('/bookings/:id/approve', async (request, reply) => {
       const venue = object(request.body ?? {}).venue;

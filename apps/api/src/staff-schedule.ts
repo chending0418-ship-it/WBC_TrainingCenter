@@ -154,7 +154,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
 
   function reviseTemplate(id: string, plan: ClassPlan, enabled: boolean, actor: string, now: string) {
     const current = db.prepare(`
-      SELECT t.course_type_id AS courseTypeId, t.training_plan AS trainingPlan, ${templateRoster.ids} AS coachIds
+      SELECT t.points,t.duration,t.course_type_id AS courseTypeId, t.training_plan AS trainingPlan, ${templateRoster.ids} AS coachIds
       FROM class_templates t WHERE t.id = ? AND t.class_kind IS NOT NULL
     `).get(id);
     if (!current) {
@@ -166,6 +166,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
     if (!plan.weekdays.length || plan.date > addDays(venueDate(now), 29)) {
       throw new ApiError(400, 'VALIDATION_ERROR', '请填写有效的周期及起始日期');
     }
+    if (plan.chargeMinutes === undefined && current.duration === plan.duration) plan = {...plan, points:Number(current.points)};
     const trainingPlan = plan.trainingPlan ?? String(current.trainingPlan);
     const replaced = db.prepare(`
       DELETE FROM template_occurrences WHERE template_id = ? AND manual_override = 0 AND class_id IN (
@@ -212,8 +213,10 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
       if (Number(current.booked) > draft.capacity) {
         throw new ApiError(409, 'CAPACITY_BELOW_BOOKINGS', '容量不能低于已预约人数');
       }
-      if(current.booked && (current.class_kind!==draft.classKind || Number(current.points)!==draft.duration || (current.class_kind==='LARGE' && venueDate(String(current.starts_at)).slice(0,4)!==draft.date.slice(0,4))))
-        throw new ApiError(409,'BOOKED_TERMS','已有预约，变更班型、时长或年度请先取消原班次并重新排课');
+      const originalDuration = (Date.parse(String(current.ends_at))-Date.parse(String(current.starts_at)))/60000;
+      if (draft.chargeMinutes === undefined && draft.duration === originalDuration) draft = {...draft, points:Number(current.points)};
+      if(current.booked && (current.class_kind!==draft.classKind || Number(current.points)!==draft.points || originalDuration!==draft.duration || (current.class_kind==='LARGE' && venueDate(String(current.starts_at)).slice(0,4)!==draft.date.slice(0,4))))
+        throw new ApiError(409,'BOOKED_TERMS','已有预约，变更课型、课时费用、时长或年度请先取消原班次并重新排课');
       const existingTypeId = current.course_type_id as string | null;
       const courseTypeId = draft.courseTypeId === undefined ? existingTypeId : draft.courseTypeId;
       validateCourseCapacity(courseTypeId, draft.capacity, coachIds.length, existingTypeId);

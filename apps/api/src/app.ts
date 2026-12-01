@@ -131,11 +131,11 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
     return transaction(db, () => markAnnouncement(db,parent,integer(Number(object(request.params).id),1,Number.MAX_SAFE_INTEGER),
       integer(object(request.body).revision,1,Number.MAX_SAFE_INTEGER)));
   });
-  app.get('/api/public/coaches',async()=>service.activeCoaches().map(({id,name,introduction})=>({id,name,introduction})));
+  app.get('/api/public/coaches',async()=>service.activeCoaches());
   app.get('/api/public/schedule', async () => service.publicSchedule());
   app.get('/api/schedule', async request => {
-    const id = player(request), query = object(request.query);
-    return query.week ? service.weekSchedule(id,dateInput(query.week)) : service.schedule(id,query.view === 'week');
+    const parent = user(request), id = selectedPlayer(db,parent,request.headers['x-player-id']), query = object(request.query);
+    return query.week ? service.weekSchedule(id,dateInput(query.week),parent) : service.schedule(id,query.view === 'week');
   });
   app.get('/api/me/child', async request => ({ child: service.child(player(request)) }));
   app.put('/api/me/child', async request => submitRegistration(db, user(request), request.body, clock(), true, { playerId: request.headers['x-player-id'] }).child);
@@ -180,9 +180,10 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
       parentId: profile, expectedRevision: expectedRevision(body.expectedRevision)
     });
   });
-  app.delete('/api/me/bookings/:id', async request => {
-    user(request);
-    throw new ApiError(403, 'ADMIN_ONLY', '请线下联系管理员处理取消');
+  app.post('/api/me/bookings/:id/cancellation', async (request, reply) => {
+    const previous = object(request.body).deniedCancelId;
+    service.requestCancellation(requiredText(object(request.params).id), user(request), previous ? requiredText(previous) : null);
+    return reply.code(204).send();
   });
   const authorizeWeb = registerWebAdmin(app, clock, demo, webAdminPassword);
   registerStaffRoutes(app, db, clock, service, scheduling, demo, auth && (header => auth.authorize(header, 'ADMIN')), authorizeWeb, wechat?.appId);

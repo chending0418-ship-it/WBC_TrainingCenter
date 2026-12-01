@@ -421,15 +421,15 @@ test('管理员新增课程类型，班次及周期排课沿用类型和人数�
     method: 'DELETE', url: '/api/admin/bookings/' + booking.json().id, headers: admin, payload: {}
   })).statusCode, 204);
   const account = (await app.inject({ url: '/api/me/account', headers: parent })).json();
-  assert.equal(account.small.remaining,1185);
-  assert.equal(account.entries[0].delta,-15);
+  assert.equal(account.small.remaining,1200);
+  assert.equal(account.entries[0].kind,'RELEASE');
   clock = new Date(dateAt('2031-01-01', 480));
   const renewed = await session(app);
   const rolled = (await app.inject({ url: '/api/admin/classes?date=2031-01-30', headers: renewed })).json<ManagedClass[]>();
   assert.equal(rolled.find(item => item.title === draft.title)?.courseTypeId, courseType.id);
 });
 
-test('编辑或删除课程类型后原班次、模板和预约仍使用排课时的规则', async context => {
+test('旧客户端的类型和容量仍可读取，取消统一全额释放', async context => {
   const { app } = fixture(context);
   const headers = await session(app);
   const parent = await session(app, false);
@@ -444,7 +444,7 @@ test('编辑或删除课程类型后原班次、模板和预约仍使用排课�
   const row = (await list()).find(item => item.courseTypeId === old.id)!;
   const book = (await app.inject({ method: 'POST', url: '/api/bookings', headers: parent,
     payload: { type: 'GROUP', classSessionId: row.id, requestKey: 'book' } })).json();
-  assert.equal(book.refundPoints, 45);
+  assert.equal(book.refundPoints, 60);
   const edit = { method: 'PUT', url: catalog + '/' + old.id, headers, payload: { ...revised, requestKey: 'edit' } } as const;
   assert.equal((await app.inject({ ...edit, headers: parent })).statusCode, 401);
   const next = (await app.inject(edit)).json();
@@ -464,8 +464,8 @@ test('编辑或删除课程类型后原班次、模板和预约仍使用排课�
   assert.equal((await app.inject(del)).statusCode, 204);
   assert.equal((await app.inject(del)).statusCode, 204);
   assert.deepEqual((await app.inject({ url: catalog, headers })).json(), []);
-  assert.equal((await quote(newRow.id)).refundPoints, 15);
-  assert.equal((await quote(row.id)).refundPoints, 45);
+  assert.equal((await quote(newRow.id)).refundPoints, 60);
+  assert.equal((await quote(row.id)).refundPoints, 60);
   assert.equal((await list()).find(item => item.id === row.id)?.courseTypeName, original.name);
   const [template] = (await app.inject({ url: '/api/admin/class-templates', headers })).json<ManagedTemplate[]>();
   assert.equal(template.courseTypeName, original.name);
@@ -475,10 +475,10 @@ test('编辑或删除课程类型后原班次、模板和预约仍使用排课�
   assert.equal((await app.inject({ method: 'PUT', url: '/api/admin/class-sessions/' + row.id, headers,
     payload: { ...draft, courseTypeId: old.id, status: 'PUBLISHED' } })).statusCode, 204);
   assert.equal((await post(catalog, { ...revised, requestKey: 'reuse-name' })).statusCode, 200);
-  assert.equal((await app.inject({ url: '/api/me/bookings', headers: parent })).json()[0].refundPoints, 45);
+  assert.equal((await app.inject({ url: '/api/me/bookings', headers: parent })).json()[0].refundPoints, 60);
 });
 
-test('管理员可在六小时前取消，按原扣分全退、部分退或不退，同一笔只入账一次', async context => {
+test('管理员可在开课前取消，不同旧退还比例均全额释放且不重复记账', async context => {
   const { app, db } = fixture(context);
   const admin = await session(app);
   const parent = await session(app, false);
@@ -500,15 +500,15 @@ test('管理员可在六小时前取消，按原扣分全退、部分退或不�
     assert.equal(booked.statusCode, 200);
     ids.push(booked.json().id);
   }
-  for (const [i, id] of ids.entries()) {
+  for (const id of ids) {
     const url = '/api/admin/bookings/' + id;
     const attempts = await Promise.all(Array.from({ length: 2 }, () => app.inject({ method: 'DELETE', url, headers: admin })));
     assert.ok(attempts.every(result => result.statusCode === 204));
-    const entry=db.prepare("SELECT delta,operator FROM hour_entries WHERE booking_id=? AND kind='CANCEL'").all(id);
-    assert.deepEqual(entry.map(e=>[e.delta,e.operator]),i===0?[]:[[i===1?-30:-60,'local-admin']]);
+    const entry=db.prepare("SELECT kind,delta,operator FROM hour_entries WHERE booking_id=? AND kind IN ('RELEASE','CANCEL')").all(id);
+    assert.deepEqual(entry.map(e=>[e.kind,e.delta,e.operator]),[['RELEASE',0,'local-admin']]);
   }
   const account=(await app.inject({url:'/api/me/account',headers:parent})).json();
-  assert.equal(account.small.used,90);assert.equal(account.small.remaining,1110);
+  assert.equal(account.small.used,0);assert.equal(account.small.remaining,1200);
 });
 
 test('周期训练计划生成到班次，旧版编辑保留计划，管理员可单节覆盖或清空', async context => {
@@ -586,7 +586,7 @@ test('教练介绍双端共享，停用后从公开名录移除并限制登录',
   const added=await app.inject({method:'POST',url:'/api/admin/coaches',headers,payload:{...draft,requestKey:'new-coach'}});
   assert.equal(added.statusCode,200);const {id}=added.json();
   const list=async()=>(await app.inject({url:'/api/public/coaches'})).json<{id:string;name:string;introduction:string}[]>();
-  assert.deepEqual((await list()).find(c=>c.id===id),{id,...draft});
+  assert.deepEqual((await list()).find(c=>c.id===id),{id,...draft,surname:'测',avatarKey:null});
   assert.equal((await app.inject({method:'PUT',url:'/api/admin/coaches/'+id,headers,payload:{...draft,enabled:false}})).statusCode,204);
   assert.ok(!(await list()).some(c=>c.id===id));
   assert.equal((await app.inject({method:'POST',url:'/api/dev/coach-session',payload:{profile:'coach-'+id}})).statusCode,400);
@@ -647,4 +647,104 @@ test('教练排序由双端共用，重试幂等，过期或不完整的名单�
   assert.deepEqual(await list(browser, webHeaders), appended);
   assert.equal((await update(true)).statusCode, 204);
   assert.deepEqual(await list(directory), appended);
+});
+
+test('双端排课独立设置训练时段和课时费用，按费用占用和结算', async context => {
+  let current = now();
+  const {app, db} = fixture(context, () => current);
+  const admin = await session(app), parent = await session(app, false);
+  const post = (chargeMinutes?: number) => app.inject({method:'POST', url:'/api/admin/classes', headers:admin,
+    payload:{...draft, title:'费用测试', duration:120, chargeMinutes, requestKey:'fee-'+chargeMinutes}});
+  assert.equal((await post(29)).statusCode,400);
+  assert.equal((await post()).statusCode,200);
+  const classes = async () => (await app.inject({url:scheduleUrl,headers:admin})).json<ManagedClass[]>();
+  const lesson = (await classes()).find(c => c.title==='费用测试')!;
+  assert.equal(lesson.points,120);
+  const edit = (chargeMinutes:number) => app.inject({method:'PUT', url:'/wbctraining/admin/api/class-sessions/'+lesson.id,
+    headers:admin, payload:{...lesson,chargeMinutes,status:'PUBLISHED'}});
+  assert.equal((await edit(30)).statusCode,204);
+  assert.equal((await edit(90)).statusCode,204);
+  assert.equal((await classes()).find(c=>c.id===lesson.id)?.duration,120);
+  const booked = await app.inject({method:'POST',url:'/api/bookings',headers:parent,
+    payload:{type:'GROUP',classSessionId:lesson.id,requestKey:'fee-test'}});
+  assert.equal(booked.json().status,'PENDING');
+  assert.equal(booked.json().points,90);
+  assert.equal((await edit(60)).json().code,'BOOKED_TERMS');
+  assert.equal((await app.inject({method:'POST',url:'/api/admin/bookings/'+booked.json().id+'/approve',headers:admin})).statusCode,204);
+  current=new Date(lesson.endsAt);
+  const {settleDue}=await import('../src/training-hours.ts');
+  settleDue(db,current.toISOString());
+  settleDue(db,current.toISOString());
+  assert.deepEqual(db.prepare("SELECT delta FROM hour_entries WHERE booking_id=? AND kind='USE'").all(booked.json().id).map(e=>e.delta),[-90]);
+});
+
+test('取消申请以提交时间判断 24 小时边界，审核前保留名额与占用，重复审核只释放一次', async context => {
+  let current=now();
+  const {app,db}=fixture(context,()=>current);
+  const admin=await session(app), parent=await session(app,false);
+  const day=addDays(today,1);
+  const classId=day+'-strength';
+  const [lesson]=(await app.inject({url:'/api/admin/classes?date='+day,headers:admin})).json<ManagedClass[]>().filter(c=>c.id===classId);
+  const booked=await app.inject({method:'POST',url:'/api/bookings',headers:parent,payload:{type:'GROUP',classSessionId:classId,requestKey:'request'}});
+  const id=booked.json().id;
+  const post=(url:string,headers:typeof admin,payload:object={})=>app.inject({method:'POST',url,headers,payload});
+  const url='/api/me/bookings/'+id+'/cancellation', staffPath='/api/admin/bookings/'+id;
+  current=new Date(Date.parse(lesson.startsAt)-86400000);
+  const owner=await session(app,false), reviewer=await session(app);
+  const other=(await app.inject({method:'POST',url:'/api/dev/session',payload:{profile:'other-parent'}})).json();
+  assert.equal((await post(url,{authorization:'Bearer '+other.token})).statusCode,404);
+  assert.equal((await post(url,owner)).statusCode,204);
+  assert.equal((await post(url,owner)).statusCode,204);
+  const queue=async(headers:typeof admin)=>(await app.inject({url:'/api/admin/bookings?pending=1',headers})).json<ManagedBooking[]>();
+  const week=async (token:typeof owner)=>(await app.inject({url:'/api/schedule?week='+day,headers:token})).json<Schedule>().courses;
+  const ours=(await week(owner)).find(c=>c.id===classId)!.familyBookings!;
+  assert.equal(ours.length,1);
+  assert.equal(ours[0].id,id);
+  assert.ok(ours[0].cancelRequestId);
+  assert.deepEqual((await week({authorization:'Bearer '+other.token})).find(c=>c.id===classId)?.familyBookings,[]);
+  const first=(await queue(reviewer)).find(b=>b.id===id)!;
+  assert.ok(first.cancelRequestId && !first.canApprove);
+  assert.equal((await post(staffPath+'/approve',reviewer)).statusCode,409);
+  const review=(requestId:string,decision:string,headers=reviewer)=>post(staffPath+'/cancellation',headers,{requestId,decision});
+  assert.equal((await review(first.cancelRequestId,'DENY')).statusCode,204);
+  assert.equal((await post(staffPath+'/approve',reviewer)).statusCode,204);
+  current=new Date(current.getTime()+1);
+  assert.equal((await post(url,owner,{deniedCancelId:first.cancelRequestId})).json().code,'CANCEL_NOT_ALLOWED');
+  current=new Date(current.getTime()-1);
+  assert.equal((await post(url,owner,{deniedCancelId:first.cancelRequestId})).statusCode,204);
+  const second=(await queue(reviewer)).find(b=>b.id===id)!;
+  assert.notEqual(first.cancelRequestId,second.cancelRequestId);
+  assert.equal((await review(first.cancelRequestId,'APPROVE')).statusCode,409);
+  current=new Date(lesson.endsAt);
+  const late=await session(app);
+  assert.equal((await queue(late)).some(b=>b.id===id),true);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM hour_entries WHERE booking_id=? AND kind='USE'").get(id)?.n,0);
+  for(let i=0;i<2;i++) assert.equal((await review(second.cancelRequestId!,'APPROVE',late)).statusCode,204);
+  const events=db.prepare('SELECT kind FROM hour_entries WHERE booking_id=? ORDER BY id').all(id).map(e=>e.kind);
+  assert.deepEqual(events,['HOLD','RELEASE']);
+});
+
+test('教练照片和复姓在双端同步，停用照片仅管理员可读', async context => {
+  const {app}=fixture(context), headers=await session(app);
+  const {default:sharp}=await import('sharp');
+  const image=(await sharp({create:{width:40,height:70,channels:3,background:'#651c32'}}).png().toBuffer()).toString('base64');
+  const draft={name:'欧阳晨',introduction:'守备',image,requestKey:'photo'};
+  const post=()=>app.inject({method:'POST',url:'/wbctraining/admin/api/coaches',headers,payload:draft});
+  const response=await post();
+  assert.equal(response.statusCode,200);
+  const row=response.json();
+  assert.equal((await post()).json().id,row.id);
+  assert.equal(row.surname,'欧阳');
+  const url='/api/admin/coaches/'+row.id;
+  const photo='/api/coach-avatars/'+row.avatarKey;
+  assert.equal((await app.inject({url,headers})).json().avatarKey,row.avatarKey);
+  assert.equal((await app.inject({url:photo})).headers['content-type'],'image/jpeg');
+  const invalid=await app.inject({method:'PUT',url,headers,payload:{...draft,enabled:true,image:'invalid'}});
+  assert.equal(invalid.statusCode,400);
+  const stop=await app.inject({method:'PUT',url,headers,payload:{name:row.name,enabled:false}});
+  assert.equal(stop.statusCode,204);
+  assert.equal((await app.inject({url:photo})).statusCode,404);
+  const preview=url+'/photo/'+row.avatarKey;
+  assert.equal((await app.inject({url:preview})).statusCode,401);
+  assert.match((await app.inject({url:preview,headers})).json().image,/^data:image\/jpeg;base64,/);
 });

@@ -424,3 +424,10 @@ form > .form-field:first-child, .form-field.first-field, .lesson-card > .form-fi
 .hour-metrics text { display:block; }
 
 .annual-seal{width:16px;height:16px;display:inline-block;vertical-align:middle;margin:0 4px;flex:none}
+
+.coach-photo { display:block; max-width:100%; width:220px; margin:12px 0; border-radius:8px; }
+.coach-id { display:flex; align-items:center; gap:10px; }
+.coach-thumb.surname { display:inline-flex; align-items:center; justify-content:center; background:#f3e7e9; color:#712438; font-size:16px; font-weight:600; }
+.coach-thumb { width:40px; height:40px; border-radius:50%; flex:none; }
+
+.kind-tag { display:inline-block; vertical-align:middle; border-radius:4px; padding:2px 6px; font-size:12px; line-height:1.4; font-weight:600; color:#712438; background:#f5e9eb; }

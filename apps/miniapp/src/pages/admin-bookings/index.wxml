@@ -23,7 +23,7 @@
       <view>{{choicesError}}</view><button class="button quiet" bindtap="refreshChoices" hover-class="press">重新查询</button>
     </view>
     <picker wx:elif="{{type === 'GROUP' && classes.length}}" class="filter-row" range="{{classes}}" range-key="label" value="{{optionIndex}}" bindchange="changeOption" disabled="{{busy}}">
-      <view class="picker"><text class="picker-label">团课</text><text class="picker-value">{{classes[optionIndex].label}}</text><view wx:if="{{!busy}}" class="chevron" aria-hidden="true"></view></view>
+      <view class="picker"><text class="picker-label">课程</text><text class="picker-value">{{classes[optionIndex].label}}</text><view wx:if="{{!busy}}" class="chevron" aria-hidden="true"></view></view>
     </picker>
     <view wx:else class="message">没有可约课程或时段，试试其他日期。</view>
     <view wx:if="{{saveError}}" class="form-error">{{saveError}}</view>
@@ -43,17 +43,21 @@
     <block wx:for="{{bookings}}" wx:key="id">
       <view wx:if="{{item.dayHeading}}" id="agenda-{{item.day}}" class="section-title">{{item.dayHeading}}</view>
       <view class="list-row">
-        <view class="row-line"><text class="row-name">{{item.childName}}<image wx:if="{{item.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团课年卡" /> · {{item.title}}</text><text class="booking-status">{{item.statusLabel}}</text></view>
+        <view class="row-line"><text class="row-name">{{item.childName}}<image wx:if="{{item.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" /> · {{item.title}}</text><text class="booking-status">{{item.statusLabel}}</text></view>
         <view>{{hr.source(item.classKind || item.source)}} · {{item.hours}} · {{item.coachLabel}}</view>
         <view class="muted">{{item.venue}} · {{hr.h(item.points)}} 小时</view>
         <view class="muted">{{item.staffCreated ? '管理员代约' : '家长预约'}}{{item.staffCancelled ? ' · 管理员取消' : ''}}</view>
         <label wx:if="{{item.canApprove && item.type === 'PRIVATE'}}" class="form-field">训练场地<input class="field" maxlength="100" placeholder="例如 3 号道" data-id="{{item.id}}" value="{{venues[item.id]}}" bindinput="inputVenue" disabled="{{busy}}"/></label>
-        <view wx:if="{{item.status === 'PENDING'}}" class="section-actions item-actions">
+        <view wx:if="{{item.cancelRequestId}}" class="section-actions item-actions">
+          <button class="button" data-id="{{item.id}}" data-action="allowCancel" bindtap="decide" disabled="{{busy}}">同意取消</button>
+          <button class="button quiet" data-id="{{item.id}}" data-action="denyCancel" bindtap="decide" disabled="{{busy}}">保留预约</button>
+        </view>
+        <view wx:elif="{{item.status === 'PENDING'}}" class="section-actions item-actions">
           <button wx:if="{{item.canApprove}}" class="button" data-id="{{item.id}}" data-action="approve" bindtap="decide" disabled="{{busy}}" hover-class="press">确认预约</button>
           <button class="button quiet" data-id="{{item.id}}" data-action="reject" bindtap="decide" disabled="{{busy}}" hover-class="press">拒绝申请</button>
         </view>
         <button wx:if="{{item.canCancel}}" class="button quiet row-action" data-id="{{item.id}}" data-action="cancel" bindtap="decide" disabled="{{busy}}" hover-class="press">取消预约</button>
-        <view wx:if="{{item.status === 'CONFIRMED' && !item.canCancel}}" class="muted">已过取消截止时间</view>
+        <view wx:if="{{!item.cancelRequestId && item.status === 'CONFIRMED' && !item.canCancel}}" class="muted">已过取消截止时间</view>
         <view wx:if="{{item.status === 'CANCELLED' && item.refundPoints > 0}}" class="muted">已退回 {{hr.h(item.refundPoints)}} 小时</view>
       </view>
     </block>

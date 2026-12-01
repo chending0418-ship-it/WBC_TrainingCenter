@@ -46,6 +46,15 @@ export function openDatabase(path: string): DatabaseSync {
         PRAGMA user_version=24;`);
     });
   }
+  if (Number(db.prepare('PRAGMA user_version').get()?.user_version) < 25) {
+    transaction(db, () => {
+      if (Number(db.prepare('PRAGMA user_version').get()?.user_version) >= 25) return;
+      db.exec(`ALTER TABLE bookings ADD COLUMN cancel_request_id TEXT;
+        ALTER TABLE bookings ADD COLUMN last_denied_cancel_id TEXT;
+        CREATE INDEX bookings_cancel_review ON bookings(starts_at) WHERE cancel_request_id IS NOT NULL;
+        PRAGMA user_version=25;`);
+    });
+  }
   return db;
 }
 

@@ -2,7 +2,7 @@ import { adjacentWeek, goToAgendaDay, weekAgenda } from '../../lib/week-agenda';
 import { coachLabel } from '../../lib/coach-avatar';
 import { assignedCoachIds, changeClassCoaches, classCoachEditor } from '../../lib/class-coaches';
 import { allowPage, hasFreshRead } from '../../lib/session';
-import type { ClassDraft, ClassStatus, Coach, CoachHours, CourseType, ManagedLesson, ManagedTemplate } from '../../../../../packages/shared/contracts.js';
+import type { ClassDraft, ClassStatus, Coach, CoachHours, ManagedLesson, ManagedTemplate } from '../../../../../packages/shared/contracts.js';
 import { errorMessage } from '../../lib/client';
 import { mondayOfWeek } from '../../lib/private-availability';
 import { timeRange } from '../../lib/display';
@@ -11,19 +11,17 @@ import { confirmAction, dayOfWeek, minuteString, parseMinutes, staffApi, staffCo
 type ClassRow = ManagedLesson & { timeLabel: string; coachLabel: string; names: string; editable: boolean };
 type TemplateRow = ManagedTemplate & { timetable: string; coachLabel: string };
 type WeeklyHours = { weekday: number; label: string; windows: CoachHours['windows']; summary: string };
-type TypeOption = { id: string | null; label: string; maxStudents: number };
-const untyped: TypeOption = { id: null, label: '未指定类型', maxStudents: 500 };
 
 type Editor = ReturnType<typeof classCoachEditor> & {
-  id: string; title: string; trainingPlan: string; venue: string; date: string; time: string; duration: string;
-  capacity: string; classKind:'LARGE'|'SMALL'; points: string; status: ClassStatus; typeIndex: number; repeat: boolean;
+  id: string; title: string; trainingPlan: string; venue: string; date: string; time: string;
+  capacity: string; classKind:'LARGE'|'SMALL'; feeHours: string; status: ClassStatus; endTime: string; feeEdited: boolean; repeat: boolean;
   template?: ManagedTemplate;
 };
 let request = 0;
 
 Page({
   data: {
-    kindLabels:['大团课','小班课'],
+    kindLabels:['大团队训练','精品小团课'],
     authorized: false,
     mode: 'classes',
     date: '', today: '', lastDate: '', dayLabel: '',
@@ -32,14 +30,12 @@ Page({
     groups: [] as ReturnType<typeof weekAgenda<ClassRow>>['groups'],
     dates: [] as ReturnType<typeof weekAgenda>['dates'], total: 0, weekLabel: '', hasPrevious: false, hasNext: false, expandedId: '',
     templates: [] as TemplateRow[],
-    typeOptions: [untyped] as TypeOption[],
     editor: null as Editor | null, days: weekdays.map((label, index) => ({ label, index, active: false })),
     weeklyHours: [] as WeeklyHours[], editingWeekday: -1,
     windows: [] as { key: number; start: string; end: string }[],
     exceptions: [] as (CoachHours['exceptions'][number] & { label: string })[],
     blocking: false, blockStart: '', blockEnd: '', blockReason: ''
   },
-  activeTypes: [untyped] as TypeOption[],
   onShow() {
     const authorized = allowPage('ADMIN');
     const firstShow = !this.data.authorized;
@@ -51,13 +47,8 @@ Page({
   async load() {
     this.setData({ loading: true, loadError: '' });
     try {
-      const [{ today, lastDate, coaches }, types] = await Promise.all([
-        staffContext(), staffApi<CourseType[]>('/course-types')
-      ]);
-      const options = types.map(type => ({ ...type, label: type.name + ' · 1 对 ' + type.maxStudents }));
-      const coachIndex = 0;
-      this.activeTypes = [untyped, ...options];
-      this.setData({ today, lastDate, coaches, coachIndex, date: this.data.date || today, typeOptions: this.activeTypes });
+      const { today, lastDate, coaches } = await staffContext();
+      this.setData({ today, lastDate, coaches, date: this.data.date || today });
       await this.refresh();
     } catch (error) {
       this.setData({ loading: false, loadError: errorMessage(error) });
@@ -136,17 +127,12 @@ Page({
     this.setData({ coachIndex: Number(event.detail.value), saveError: '', blocking: false, editingWeekday: -1 });
     void this.refresh();
   },
-  editTypeOptions(row: { courseTypeId?: string | null; courseTypeName: string | null; courseTypeMaxStudents: number | null }) {
-    if (!row.courseTypeId || this.activeTypes.some(type => type.id === row.courseTypeId)) return this.activeTypes;
-    return [...this.activeTypes, { id: row.courseTypeId, label: row.courseTypeName + '（排课时）', maxStudents: row.courseTypeMaxStudents! }];
-  },
   newClass() {
     const repeat = this.data.mode === 'templates';
     this.setData({
-      typeOptions: this.activeTypes,
       editor: { id: '', title: '', trainingPlan: '', venue: '训练室 A', date: repeat ? this.data.today : this.data.date,
-        time: '17:30', duration: '60', capacity: '6', classKind:'LARGE', points: '40',
-        status: 'PUBLISHED', ...classCoachEditor(this.data.coaches), typeIndex: 0, repeat },
+        time: '17:30', capacity: '6', classKind:'LARGE', feeHours: '1', endTime:'18:30', feeEdited:false,
+        status: 'PUBLISHED', ...classCoachEditor(this.data.coaches), repeat },
       days: weekdays.map((label, index) => ({ label, index, active: false })), saveError: ''
     });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
@@ -154,13 +140,11 @@ Page({
   editTemplate(event: WechatMiniprogram.TouchEvent) {
     const row = this.data.templates.find(item => item.id === event.currentTarget.dataset.id);
     if (!row) return;
-    const typeOptions = this.editTypeOptions(row);
-    this.setData({ typeOptions,
+    this.setData({
       editor: { id: row.id, template: row, title: row.title, trainingPlan: row.trainingPlan, venue: row.venue, date: row.date,
-        time: row.startMinutes.map(minuteString).join('，'), duration: String(row.duration), capacity: String(row.capacity),
-        classKind:row.classKind??'LARGE', points: String(row.points), status: 'PUBLISHED', repeat: true,
-        ...classCoachEditor(this.data.coaches, row),
-        typeIndex: Math.max(0, typeOptions.findIndex(type => type.id === row.courseTypeId)) },
+        time: row.startMinutes.map(minuteString).join('，'), capacity: String(row.capacity),
+        classKind:row.classKind??'LARGE', feeHours: String(row.points/60), endTime: minuteString((row.startMinute + row.duration)%1440), feeEdited:row.points !== Math.max(30,row.duration), status: 'PUBLISHED', repeat: true,
+        ...classCoachEditor(this.data.coaches, row) },
       days: weekdays.map((label, index) => ({ label, index, active: row.weekdays.includes(index) })), saveError: ''
     });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
@@ -173,7 +157,7 @@ Page({
     try {
       if (!await confirmAction(action + '？', row.enabled ? '移除未来未被预约的自动班次。已预约和单独调整的班次保留。' :
         '从未来日期开始生成班次。', action)) return;
-      await staffWrite('/class-templates/' + row.id, { ...row, coachIds: assignedCoachIds(row), enabled: !row.enabled }, undefined, 'PUT');
+      await staffWrite('/class-templates/' + row.id, { ...row, chargeMinutes:row.points, courseTypeId:null, coachIds: assignedCoachIds(row), enabled: !row.enabled }, undefined, 'PUT');
       await this.refresh();
       wx.showToast({ title: row.enabled ? '模板已停用' : '模板已启用', icon: 'none' });
     } catch (error) {
@@ -185,13 +169,11 @@ Page({
   editClass(event: WechatMiniprogram.TouchEvent) {
     const row = this.findClass(String(event.currentTarget.dataset.id));
     if (!row) return;
-    const typeOptions = this.editTypeOptions(row);
-    this.setData({ typeOptions,
+    this.setData({
       editor: { id: row.id, title: row.title, trainingPlan: row.trainingPlan, venue: row.venue, date: row.date,
-        time: minuteString(row.startMinute), duration: String(row.duration), capacity: String(row.capacity),
-        classKind:row.classKind??'LARGE', points: String(row.points), status: row.status,
-        ...classCoachEditor(this.data.coaches, row),
-        typeIndex: Math.max(0, typeOptions.findIndex(type => type.id === row.courseTypeId)), repeat: false }, saveError: ''
+        time: minuteString(row.startMinute), capacity: String(row.capacity),
+        classKind:row.classKind??'LARGE', feeHours: String(row.points/60), endTime: minuteString((row.startMinute + row.duration)%1440), feeEdited:row.points !== Math.max(30,row.duration), status: row.status,
+        ...classCoachEditor(this.data.coaches, row), repeat: false }, saveError: ''
     });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
@@ -199,7 +181,18 @@ Page({
     if (!this.data.busy) this.setData({ editor: null, saveError: '' });
   },
   changeClassField(event: WechatMiniprogram.Input) {
-    this.setData({ ['editor.' + event.currentTarget.dataset.field]: event.detail.value, saveError: '' });
+    const field = String(event.currentTarget.dataset.field);
+    this.setData({ ['editor.' + field]: event.detail.value, saveError: '' });
+    const editor = this.data.editor;
+    if (!editor) return;
+    if (field === 'feeHours') this.setData({ 'editor.feeEdited': Boolean(event.detail.value) });
+    if ((field === 'time' || field === 'endTime') && !editor.feeEdited) {
+      const first = editor.time.trim().split(/[、,，\s]+/)[0];
+      if (/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(first) && editor.endTime) {
+        const minutes = (parseMinutes(editor.endTime) || 1440) - parseMinutes(first);
+        if (minutes > 0) this.setData({ 'editor.feeHours': String(Math.max(30,minutes)/60) });
+      }
+    }
   },
   changeClassDate(event: WechatMiniprogram.PickerChange) {
     this.setData({ 'editor.date': String(event.detail.value) });
@@ -212,16 +205,6 @@ Page({
     const editor = this.data.editor;
     if (!editor || this.data.busy) return;
     this.setData({ editor: { ...editor, ...changeClassCoaches(editor, event.detail.value) }, saveError: '' });
-  },
-  changeCourseType(event: WechatMiniprogram.PickerChange) {
-    const typeIndex = Number(event.detail.value);
-    const type = this.data.typeOptions[typeIndex];
-    if (!type || !this.data.editor || typeIndex === this.data.editor.typeIndex) return;
-    this.setData({
-      'editor.typeIndex': typeIndex,
-      'editor.capacity': type.id ? String(type.maxStudents) : this.data.editor.capacity,
-      saveError: ''
-    });
   },
   changeRepeat(event: WechatMiniprogram.SwitchChange) {
     this.setData({ 'editor.repeat': event.detail.value, saveError: '' });
@@ -236,16 +219,14 @@ Page({
     this.setData({ busy: true, saveError: '' });
     try {
       const [coachId] = editor.coachIds;
-      if (!coachId) throw new Error('请至少选择一位团课教练。');
+      if (!coachId) throw new Error('请至少选择一位课程教练。');
       const published = editor.template ? editor.template.enabled : editor.status === 'PUBLISHED';
       if (published && editor.coachOptions.some(option => option.selected && !option.enabled)) {
         throw new Error('请移除或更换已停用的教练。');
       }
-      const type = this.data.typeOptions[editor.typeIndex];
       const capacity = Number(editor.capacity);
-      const maxCapacity = Math.min(500, type.maxStudents * editor.coachIds.length);
-      if (!Number.isInteger(capacity) || capacity < 1 || capacity > maxCapacity) {
-        throw new Error('当前班次容量须为 1 至 ' + maxCapacity + ' 人。');
+      if (!Number.isInteger(capacity) || capacity < 1 || capacity > 500) {
+        throw new Error('当前班次容量须为 1 至 500 人。');
       }
       const days = this.data.days.filter(day => day.active).map(day => day.index);
       const startMinutes = editor.time.trim().split(/[、,，\s]+/).filter(Boolean).map(parseMinutes);
@@ -253,10 +234,15 @@ Page({
           (editor.repeat ? !days.length : startMinutes.length !== 1)) {
         throw new Error('请填写课程、训练场地、教练和有效时段。周期排课需要选择星期。');
       }
+      const duration = (parseMinutes(editor.endTime) || 1440) - startMinutes[0];
+      if (duration <= 0 || duration > 720) throw Error('结束时间须晚于开始时间，课程最长 12 小时');
+      const chargeMinutes = Math.round(Number(editor.feeHours) * 60);
+      if (chargeMinutes < 30 || !Number.isSafeInteger(chargeMinutes) || Math.abs(Number(editor.feeHours)*60-chargeMinutes)>0.00001)
+        throw Error('课时费用至少 0.5 小时，须能换算为整分钟');
       const draft: ClassDraft = {
-        courseTypeId: type.id,
+        courseTypeId: null, chargeMinutes,
         title: editor.title, trainingPlan: editor.trainingPlan, venue: editor.venue, coachId, coachIds: editor.coachIds, date: editor.date, startMinute: startMinutes[0],
-        duration: Number(editor.duration), capacity,classKind:editor.classKind, points: Number(editor.duration)
+        duration, capacity,classKind:editor.classKind, points: chargeMinutes
       };
       let message = '班次已保存';
       if (editor.template) {
@@ -307,7 +293,7 @@ Page({
       if (!await confirmAction(closing ? '停开此班次？' : '恢复此班次？', row.title + ' · ' + row.timeLabel+(closing?'。将取消 '+row.bookedCount+' 笔预约并释放全部占用课时。':''), '确认')) return;
       const { title, venue, coachId, date, startMinute, duration, capacity, points } = row;
       await staffApi('/class-sessions/' + row.id, 'PUT', {
-        title, venue, coachId, coachIds: assignedCoachIds(row), date, startMinute, duration, capacity, points, classKind:row.classKind, expectedBookedCount:closing?row.bookedCount:undefined,status: closing ? 'CLOSED' : 'PUBLISHED'
+        title, venue, coachId, coachIds: assignedCoachIds(row), date, startMinute, duration, capacity, points, chargeMinutes:points, courseTypeId:null, classKind:row.classKind, expectedBookedCount:closing?row.bookedCount:undefined,status: closing ? 'CLOSED' : 'PUBLISHED'
       });
       await this.refresh();
       wx.showToast({ title: closing ? '班次已停开' : '班次已恢复', icon: 'none' });

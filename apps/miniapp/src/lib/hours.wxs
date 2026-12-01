@@ -1,5 +1,5 @@
 function h(minutes) { return Math.round((minutes || 0) * 100 / 60) / 100; }
-function source(value) { return value === 'PASS' ? '大团课年卡' : value === 'SMALL' ? '小班课' : '大团课'; }
+function source(value) { return value === 'PASS' ? '大团队训练年卡' : value === 'SMALL' ? '精品小团课' : '大团队训练'; }
 function action(value) { return ({OPEN:'开通年卡',CREDIT:'购买课时',ADJUST:'调整课时',REVERSE:'撤销',HOLD:'预约占用',USE:'训练结算',CANCEL:'取消扣时',RELEASE:'释放占用'})[value]; }
 function after(minutes, amount) { return Math.round(((minutes || 0)/60+(parseFloat(amount)||0))*100)/100; }
 module.exports = {after:after,h:h, source:source, action:action };

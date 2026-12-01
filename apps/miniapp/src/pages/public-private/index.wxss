@@ -18,3 +18,5 @@
   right:0;
   border-top:1px solid #eee6e1;
 }
+
+.coach-entry .row-name { flex:1; }

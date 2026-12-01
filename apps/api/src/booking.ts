@@ -1,8 +1,9 @@
 import { bookingEvent, bookingFunding, hasPass, summaries, passExists, trainingYear } from './training-hours.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Booking, BookingQuote, BookingSelection, Child, Coach, Course, PublicSchedule, Quote, Schedule } from '../../../packages/shared/contracts.js';
+import type { Booking, BookingQuote, BookingSelection, Child, Coach, Course, FamilyReservation, PublicSchedule, Quote, Schedule } from '../../../packages/shared/contracts.js';
 import { accessiblePlayerLink, selectedPlayer } from './player-links.ts';
+import { coachSurname } from './staff-coaches.ts';
 import { sessionRoster } from './class-coaches.ts';
 import { audit, transaction } from './database.ts';
 import { notifyBooking } from './notification-events.ts';
@@ -39,12 +40,12 @@ export const bookingStatus = `
        WHEN b.status = 'CANCELLED' THEN 'REJECTED'
        ELSE 'PENDING' END
 `;
-export const cancellationLeadMs = 6 * 60 * 60 * 1000;
+export const cancellationLeadMs = 24 * 60 * 60 * 1000;
 
 const privateBookingAccess = "(b.type<>'PRIVATE' OR b.booked_by IS NULL OR b.booked_by=?)";
 const bookingFields = `
-  b.id, b.type, b.hour_source AS source,b.hour_year AS hourYear, ${passExists('b.player_id', "CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)")} AS annual, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, b.points,
-  b.starts_at AS startsAt, b.ends_at AS endsAt, b.refund_points AS refundPoints
+  b.id, b.cancel_request_id AS cancelRequestId, b.last_denied_cancel_id AS deniedCancelId, b.type, b.hour_source AS source,b.hour_year AS hourYear, ${passExists('b.player_id', "CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)")} AS annual, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, b.points,
+  b.starts_at AS startsAt, b.ends_at AS endsAt, CASE WHEN b.status='CONFIRMED' THEN b.points ELSE b.refund_points END AS refundPoints
 `;
 
 type ClassRow = Omit<Course, 'bookedByMe'> & { mine: number };
@@ -88,7 +89,8 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
   }
 
   function activeCoaches() {
-    return db.prepare('SELECT id, name, introduction FROM coaches WHERE enabled = 1 ORDER BY display_order,name,id').all() as unknown as Coach[];
+    const coaches = db.prepare('SELECT id, name, introduction, avatar_key AS avatarKey FROM coaches WHERE enabled = 1 ORDER BY display_order,name,id').all() as unknown as Coach[];
+    return coaches.map(c => ({...c, surname:coachSurname(c.name)}));
   }
 
   function scheduleContext() {
@@ -96,18 +98,31 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     return { today, lastDate, coaches: activeCoaches() };
   }
 
-  function weekSchedule(user: string, anchor: string): Omit<Schedule,'coaches'> {
+  function weekSchedule(user: string, anchor: string, parent?: string): Omit<Schedule,'coaches'> {
     const { today,lastDate } = horizon();
     const first = addDays(today,-((weekday(today)+6)%7));
     const date = anchor < first ? first : anchor > lastDate ? lastDate : anchor;
     const monday = addDays(date,-((weekday(date)+6)%7));
     const sunday = addDays(monday,6);
-    return { today,lastDate,courses: memberCourses(user,dateAt(monday),dateAt(addDays(sunday < lastDate ? sunday : lastDate,1))) };
+    return { today,lastDate,courses: memberCourses(user,dateAt(monday),dateAt(addDays(sunday < lastDate ? sunday : lastDate,1)),parent) };
   }
 
-  function memberCourses(user: string,from: string,until: string) {
+  function memberCourses(user: string,from: string,until: string,parent?: string) {
     const rows = db.prepare(`SELECT ${classFields} ${publishedClasses}`).all(user,from,until) as unknown as ClassRow[];
-    return rows.map(({ mine,...course }) => ({ ...course,bookedByMe: mine === 1 }));
+    const reservations = new Map<string,FamilyReservation[]>();
+    if (parent && rows.length) {
+      const held = db.prepare(`SELECT b.class_id AS classId,b.id,b.player_id AS playerId,c.name AS playerName,
+        b.cancel_request_id AS cancelRequestId,b.last_denied_cancel_id AS deniedCancelId FROM parent_players l
+        JOIN bookings b ON b.player_id=l.player_id JOIN children c ON c.player_id=b.player_id
+        WHERE l.parent_id=? AND l.status='APPROVED' AND b.status='CONFIRMED' AND b.class_id IS NOT NULL
+        AND b.starts_at>=? AND b.starts_at<? ORDER BY c.name,b.id`).all(parent,from,until) as unknown as (FamilyReservation & {classId:string})[];
+      for (const {classId,...row} of held) {
+        const group = reservations.get(classId);
+        if (group) group.push(row);
+        else reservations.set(classId,[row]);
+      }
+    }
+    return rows.map(({mine,...course}) => ({...course,bookedByMe:mine===1,...(parent ? {familyBookings:reservations.get(course.id)||[]} : {})}));
   }
   function schedule(user: string, includeWeekStart = false): Schedule {
     const { today, lastDate, from, until } = scheduleWindow(includeWeekStart);
@@ -155,16 +170,16 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     if (selection.type === 'GROUP') {
       const course = db.prepare(`
         SELECT ${classFields}, ${sessionRoster.ids} AS coachIds,
-          s.points * COALESCE(t.refund_basis_points, 0) / 10000 AS refundPoints
+          s.points AS refundPoints
         FROM class_sessions s
         LEFT JOIN course_types t ON t.id = s.course_type_id
         WHERE s.id = ? AND s.status = 'PUBLISHED' AND ${sessionRoster.enabled} AND ${templateAllowsBooking}
       `).get(user, selection.classSessionId) as unknown as (ClassRow & { coachIds: string; refundPoints: number }) | undefined;
       if (!course) throw new ApiError(404, 'NOT_FOUND', '课程已停开或不存在');
       canBookAt(course.startsAt, venueDate(course.startsAt));
-      if (course.mine) throw new ApiError(409, 'ALREADY_BOOKED', '该队员已预约这节课，请选择其他时间');
+      if (course.mine) throw new ApiError(409, 'ALREADY_BOOKED', '您已预约');
       checkPlayerTime(user,course.startsAt,course.endsAt);
-      if (course.bookedCount >= course.capacity) throw new ApiError(409, 'FULL', '该团课已满员');
+      if (course.bookedCount >= course.capacity) throw new ApiError(409, 'FULL', '该课程已满员');
       const { title, coachName, venue, startsAt, endsAt, points, refundPoints } = course;
       const funding=bookingFunding(db,user,course.classKind!,startsAt,clock().toISOString());
       return { ...funding,title, coachName, coachIds: JSON.parse(course.coachIds), venue, startsAt, endsAt, points, refundPoints };
@@ -257,9 +272,10 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
 
   function approve(id: string, operator: string, venue?: string): void {
     transaction(db, () => {
-      const row = db.prepare('SELECT player_id, type, venue, approval_pending, status, starts_at, points, title FROM bookings WHERE id = ?').get(id);
+      const row = db.prepare('SELECT player_id, type, venue, approval_pending, cancel_request_id, status, starts_at, points, title FROM bookings WHERE id = ?').get(id);
       if (!row) throw new ApiError(404, 'NOT_FOUND', '未找到该预约');
       if (row.status === 'CANCELLED') throw new ApiError(409, 'ALREADY_CANCELLED', '该预约已取消或拒绝');
+      if (row.cancel_request_id) throw new ApiError(409, 'CANCEL_REVIEW_PENDING', '请先审核取消申请');
       if (!row.approval_pending) return;
       const now = clock().toISOString();
       if (String(row.starts_at) <= now) throw new ApiError(409, 'TOO_LATE', '课程已开始，无法确认预约');
@@ -269,28 +285,52 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     });
   }
 
-  function cancelBooking(id: string, operator: string, now: string, pendingOnly: boolean, lessonDeleted: boolean) {
-    const booking = db.prepare('SELECT player_id, status, approval_pending, starts_at, title, points,hour_source,hour_settled,refund_points FROM bookings WHERE id = ?')
-      .get(id);
+  function requestCancellation(id: string, parent: string, previousDecision: string | null) {
+    transaction(db, () => {
+      const row = db.prepare(`SELECT b.* FROM bookings b WHERE b.id=? AND b.hour_source IS NOT NULL
+        AND b.player_id IN (SELECT player_id FROM parent_players WHERE parent_id=? AND status='APPROVED')`).get(id, parent);
+      if (!row) throw new ApiError(404, 'NOT_FOUND', '未找到该预约');
+      if (row.status === 'CANCELLED' || row.cancel_request_id) return;
+      if (row.last_denied_cancel_id !== previousDecision) throw new ApiError(409, 'ALREADY_PROCESSED', '申请已处理，请刷新预约');
+      const now = clock();
+      if (Date.parse(String(row.starts_at)) - now.getTime() < cancellationLeadMs)
+        throw new ApiError(409, 'CANCEL_NOT_ALLOWED', '距开课不足 24 小时，请联系俱乐部管理员');
+      db.prepare('UPDATE bookings SET cancel_request_id=? WHERE id=?').run(randomUUID(), id);
+      audit(db, parent, 'CANCELLATION_REQUESTED', id, now.toISOString());
+    });
+  }
+
+  function cancelBooking(id: string, operator: string, now: string, rejectBooking: boolean, override: boolean) {
+    const booking = db.prepare('SELECT status, approval_pending, cancel_request_id, starts_at, points,hour_source,hour_settled FROM bookings WHERE id=?').get(id);
     if (!booking) throw new ApiError(404, 'NOT_FOUND', '未找到该预约');
-    if (pendingOnly && !booking.approval_pending) {
-      throw new ApiError(409, 'ALREADY_PROCESSED', '该预约已处理，请刷新后核对');
-    }
     if (booking.status === 'CANCELLED') return;
-    if (!lessonDeleted && !booking.approval_pending && Date.parse(String(booking.starts_at)) - Date.parse(now) < cancellationLeadMs) {
-      throw new ApiError(409, 'CANCEL_NOT_ALLOWED', '已确认的预约最晚可在开课前 6 小时取消');
-    }
-    const refundPoints = lessonDeleted || booking.approval_pending ? Number(booking.points) : Number(booking.refund_points);
-    const rejected = Boolean(booking.approval_pending) && !lessonDeleted;
-    db.prepare("UPDATE bookings SET status = 'CANCELLED', approval_pending = ?, cancelled_at = ?, refund_points = ? WHERE id = ?")
-      .run(Number(rejected), now, refundPoints, id);
-    if(booking.hour_source && !booking.hour_settled) {
-      bookingEvent(db,id,'RELEASE',0,now,operator);
-      const retained=Number(booking.points)-refundPoints;
-      if(!booking.approval_pending && retained>0 && booking.hour_source!=='PASS') bookingEvent(db,id,'CANCEL',-retained,now,operator);
-    }
-    audit(db, operator, rejected ? 'BOOKING_REJECTED' : 'BOOKING_CANCELLED', id, now);
-    notifyBooking(db, id, rejected ? 'BOOKING_REJECTED' : 'BOOKING_CANCELLED', now);
+    if (rejectBooking && (!booking.approval_pending || booking.cancel_request_id))
+      throw new ApiError(409, 'ALREADY_PROCESSED', '预约状态已变化，请刷新后核对');
+    if (!override && !rejectBooking && String(booking.starts_at) <= now)
+      throw new ApiError(409, 'CANCEL_NOT_ALLOWED', '课程已开始');
+    db.prepare(`UPDATE bookings SET status='CANCELLED', approval_pending=?, cancelled_at=?, refund_points=points,
+      cancel_request_id=NULL WHERE id=?`).run(Number(rejectBooking), now, id);
+    if (booking.hour_source && !booking.hour_settled) bookingEvent(db, id, 'RELEASE', 0, now, operator);
+    const action = rejectBooking ? 'BOOKING_REJECTED' : 'BOOKING_CANCELLED';
+    audit(db, operator, action, id, now);
+    notifyBooking(db, id, action, now);
+  }
+
+  function reviewCancellation(id: string, requestId: string, approve: boolean, operator: string) {
+    transaction(db, () => {
+      const row = db.prepare('SELECT cancel_request_id,last_denied_cancel_id,status FROM bookings WHERE id=?').get(id);
+      if (!row) throw new ApiError(404, 'NOT_FOUND', '未找到该预约');
+      if (row.cancel_request_id !== requestId) {
+        if ((approve && row.status === 'CANCELLED') || (!approve && row.last_denied_cancel_id === requestId)) return;
+        throw new ApiError(409, 'ALREADY_PROCESSED', '取消申请已变化，请刷新后核对');
+      }
+      const now = clock().toISOString();
+      if (approve) cancelBooking(id, operator, now, false, true);
+      else {
+        db.prepare('UPDATE bookings SET last_denied_cancel_id=cancel_request_id,cancel_request_id=NULL WHERE id=?').run(id);
+        audit(db, operator, 'CANCELLATION_DENIED', id, now);
+      }
+    });
   }
 
   function cancel(id: string, operator: string, pendingOnly = false) {
@@ -327,5 +367,5 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     });
   }
 
-  return { publicSchedule, activeCoaches, weekSchedule, schedule, scheduleContext, child, wallets, quote, bookings, bookingPage, book, approve, cancel, releaseForClosure, deleteLesson };
+  return { requestCancellation, reviewCancellation, publicSchedule, activeCoaches, weekSchedule, schedule, scheduleContext, child, wallets, quote, bookings, bookingPage, book, approve, cancel, releaseForClosure, deleteLesson };
 }

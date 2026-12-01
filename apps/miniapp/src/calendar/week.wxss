@@ -79,3 +79,7 @@
 .calendar-page .new-class[disabled] { color: #6c6063; background: #ede7e5; }
 
 .calendar-page .calendar-heading { margin-bottom: 8px; }
+
+.course-title-line { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.agenda-line .kind-tag { flex:none; margin-left:auto; }
+.agenda-card .other-player { display:block; margin:4px 0 0 auto; color:#761f32; }

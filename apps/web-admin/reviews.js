@@ -73,16 +73,16 @@ export async function bookings(ctx, byWeek = ctx.query.get('view') !== 'pending'
   const rows = entries.map(row => ({ ...row, name: row.childName }));
   const selected = rows.find(row => row.id === ctx.query.get('id')) || rows[0];
   const family = selected ? await ctx.api('/parents/'+encodeURIComponent(selected.userId)) : null;
-  const statusLabel = row => row.status === 'PENDING' && !row.canApprove ? '已过期' : bookingLabels[row.status];
-  const list = selectableTable(['队员', '课程', '开课时间', ...(byWeek ? ['状态'] : [])], rows, selected,
-    row => [(row.source === 'SMALL' ? '小班课' : '大团课') + ' · ' + row.title, datetime(row.startsAt), ...(byWeek ? [stamp(statusLabel(row))] : [])], byWeek ? '本周暂无预约' : '暂无预约申请');
+  const statusLabel = row => row.cancelRequestId ? '取消待审核' : row.status === 'PENDING' && !row.canApprove ? '已过期' : bookingLabels[row.status];
+  const list = selectableTable(['队员', '课程', '开课时间', '状态'], rows, selected,
+    row => [(row.source === 'SMALL' ? '精品小团课' : '大团队训练') + ' · ' + row.title, datetime(row.startsAt), stamp(statusLabel(row))], byWeek ? '本周暂无预约' : '暂无预约申请');
   const info = selected ? html`${details([
     ['课程', selected.title], ['开课时间', datetime(selected.startsAt) + '–' + time(selected.endsAt)],
     ['教练 / 训练场地', coach(selected.coachName) + ' · ' + selected.venue],
     ['队员资格', stamp(regLabels[family?.registrationStatus || 'UNREGISTERED'])],
-    [selected.canApprove ? '本次预留' : '课程时长', Number((selected.points/60).toFixed(2)) + ' 小时'], ['预约状态', stamp(statusLabel(selected))],
+    [selected.canApprove ? '本次预留' : '课时费用', Number((selected.points/60).toFixed(2)) + ' 小时'], ['预约状态', stamp(statusLabel(selected))],
     ...(byWeek ? [['预约来源', selected.staffCreated ? '管理员代约' : '家长预约']] : [])
-  ])}${selected.canApprove ? decision('结课时结算已占用的 ' + Number((selected.points/60).toFixed(2)) + ' 小时。', '拒绝申请', '确认预约')
+  ])}${selected.cancelRequestId ? decision('同意后释放名额和全部占用课时。','保留预约','同意取消') : selected.canApprove ? decision('结课时结算已占用的 ' + Number((selected.points/60).toFixed(2)) + ' 小时。', '拒绝申请', '确认预约')
     : selected.canCancel ? html`<div class="decision">${buttons(html`<button type="button" class="wb outline" data-action="cancel">取消预约</button>`)}</div>` : ''}` : empty('暂无申请详情');
   const root = ctx.show(html`${title(byWeek ? '预约管理' : '预约审核', link('管理员代约', 'newBooking', { date }, 'wb'))}
     ${tabs([['待确认（' + pending.length + '）', href('bookings', { view: 'pending', date }), !byWeek], ['按周查看', href('bookingDay', { date }), byWeek]])}
@@ -100,6 +100,13 @@ export async function bookings(ctx, byWeek = ctx.query.get('view') !== 'pending'
   for (const button of root.querySelectorAll('[data-action]')) {
     const approve = button.dataset.action === 'approve';
     button.onclick = () => ctx.perform(async () => {
+      if (selected.cancelRequestId) {
+        const label = approve ? '同意取消' : '保留预约';
+        if (!await confirmAction(label, selected.childName+' · '+selected.title+'。'+(approve?'释放名额和全部占用课时。':'按原预约状态继续处理。')) || !ctx.active()) return;
+        await ctx.write('/bookings/'+encodeURIComponent(selected.id)+'/cancellation','POST',{requestId:selected.cancelRequestId,decision:approve?'APPROVE':'DENY'});
+        if (ctx.active()) { ctx.notice('取消申请已处理'); ctx.refresh(); }
+        return;
+      }
       const cancel = button.dataset.action === 'cancel';
       const label = approve ? '确认预约' : cancel ? '取消预约' : '拒绝申请';
       const result = await confirmAction(label, selected.childName + ' · ' + selected.title + ' · ' + datetime(selected.startsAt) +

@@ -7,7 +7,7 @@ import type { ManagedLesson } from '../../../../../packages/shared/contracts.js'
 import { staffContext, staffApi } from '../../lib/staff';
 
 type Queue = { applications: { total: number }; bookings: { total: number } };
-type WeekDay = { date: string; label: string; lessons: { id: string; title: string; time: string; venue: string }[] };
+type WeekDay = { date: string; label: string; lessons: { id: string; title: string; time: string; venue: string; kind:string }[] };
 
 function rangeLabel(first: string, today: string) {
   const end = addDays(first, 6);
@@ -25,7 +25,6 @@ Page({
       { page: 'admin-announcements', label: '公告管理', icon: 'announcements' },
       { page: 'admin-schedule', label: '排课管理', icon: 'schedule' },
       { page: 'admin-bookings', label: '预约管理', icon: 'bookings' },
-      { page: 'admin-course-types', label: '课程类型', icon: 'types' },
       { page: 'admin-coaches', label: '教练管理', icon: 'coaches' },
       { page: 'admin-parents', label: '队员档案', icon: 'roster' },
       { page: 'admin-links', label: '家长关联', icon: 'parents' },
@@ -80,7 +79,7 @@ Page({
           occupied += row.bookedCount;
         }
         const day = days.find(item => item.date === row.date);
-        day?.lessons.push({ id: row.id, title: row.title, time: timeRange(row.startsAt, row.endsAt), venue: row.venue });
+        day?.lessons.push({ id: row.id, title: row.title, kind:row.type === 'GROUP' && row.classKind === 'SMALL' ? '精品小团课' : '大团队训练', time: timeRange(row.startsAt, row.endsAt), venue: row.venue });
       }
       this.setData({ groupCount, occupied, privateCount, days: days.filter(day => day.lessons.length), queue, loading: false });
     } catch (error) {

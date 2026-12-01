@@ -67,7 +67,7 @@ Page({
         this.courseId = '';
         reminder = course ? groupReminder(course) : null;
         if (reminder) saveReminder(reminder);
-        if (!course) wx.showToast({ title: '该团课安排已更新', icon: 'none' });
+        if (!course) wx.showToast({ title: '该课程安排已更新', icon: 'none' });
         if (registration?.status === 'APPROVED') {
           returnToSchedule(reminder);
           return;

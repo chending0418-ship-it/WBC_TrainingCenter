@@ -14,7 +14,7 @@
     <view class="results-heading"><text class="section-title">搜索结果</text><text class="muted">{{matches.length === 50 ? '最多显示 50' : matches.length}} 名队员</text></view>
     <view wx:if="{{matches.length}}" class="family-list">
       <button wx:for="{{matches}}" wx:key="id" size="mini" class="family-row" data-id="{{item.id}}" bindtap="choose" hover-class="press">
-        <view><view class="row-name">{{item.name}}<image wx:if="{{item.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团课年卡" /></view><view class="muted">{{item.contact}}</view></view>
+        <view><view class="row-name">{{item.name}}<image wx:if="{{item.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" /></view><view class="muted">{{item.contact}}</view></view>
         <view class="family-birth muted">{{item.birthMonth}}生 <view class="chevron"></view></view>
       </button>
     </view>

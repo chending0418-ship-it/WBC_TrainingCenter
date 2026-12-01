@@ -30,7 +30,7 @@ export function adjacentWeek(date: string, step: number, today: string, last: st
   return start < today ? today : start;
 }
 
-export function goToAgendaDay(date: string, count: number, emptyLabel = '暂无团课') {
+export function goToAgendaDay(date: string, count: number, emptyLabel = '暂无课程') {
   if (count) wx.pageScrollTo({ selector: '#agenda-' + date, duration: 220 });
   else wx.showToast({ title: dateLabel(date) + emptyLabel, icon: 'none' });
 }

@@ -6,10 +6,10 @@
     <text class="page-title" role="heading" aria-level="1">课程表</text>
     <button class="login-link" bindtap="login" hover-class="press">成员登录</button>
   </view>
-  <view class="calendar-tabs"><view class="calendar-tab active">团课</view><navigator class="calendar-tab" url="/pages/public-private/index" hover-class="press">教练介绍</navigator></view>
-  <view class="public-services"><text>本周公开团课</text>
+  <view class="calendar-tabs"><view class="calendar-tab active">课程</view><navigator class="calendar-tab" url="/pages/public-private/index" hover-class="press">教练介绍</navigator></view>
+  <view class="public-services"><text>本周公开课程</text>
   <button class="service-link" size="mini" bindtap="toggleServices" aria-expanded="{{serviceDetails}}">{{serviceDetails ? '收起训练服务介绍' : '查看训练服务介绍'}}</button></view>
-  <view wx:if="{{serviceDetails}}" class="service-intro">WBC 俱乐部提供棒球大团课和小班课。成员登录后可查看训练计划并预约。</view>
+  <view wx:if="{{serviceDetails}}" class="service-intro">WBC 俱乐部提供棒球大团队训练和精品小团课。成员登录后可查看训练计划并预约。</view>
   <view wx:if="{{loading}}" class="message">正在加载排课…</view>
   <view wx:elif="{{error}}" class="message">
     <view>{{error}}</view>

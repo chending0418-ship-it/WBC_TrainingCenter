@@ -3,7 +3,7 @@ import { exportsPage, roles } from './club.js';
 import { playerLinks } from './player-links.js';
 import { people, person, finance } from './people.js';
 import { schedule, newClass, classTable, classTemplates, classCoaches } from './schedule.js';
-import { coaches, editCoach, courseTypes } from './coaches.js';
+import { coaches, editCoach } from './coaches.js';
 import { newBooking, bookingDay } from './admin-booking.js';
 import { registrations, bookings } from './reviews.js';
 
@@ -11,12 +11,12 @@ import { announcements } from './announcements.js';
 
 const menu = [
   ['dashboard', '工作台', 'schedule'], ['people', '队员档案', 'parents'], ['finance', '课时管理', 'points'],
-  ['schedule', '排课管理', 'schedule'], ['coaches', '教练管理', 'coaches'], ['courseTypes', '课程类型', 'types'],
+  ['schedule', '排课管理', 'schedule'], ['coaches', '教练管理', 'coaches'],
   ['registrations', '队员注册审核', 'types'], ['bookings', '预约管理', 'bookings'],
   ['playerLinks', '家长关联', 'parents'], ['roles', '用户管理', 'parents'], ['exportsPage', '信息导出', 'export'], ['announcements','公告管理','announcements']
 ];
 const pages = { announcements, playerLinks, exportsPage, roles, dashboard, people, person, finance, schedule, newClass, classTemplates, classCoaches,
-  coaches, editCoach, courseTypes, registrations, bookings, newBooking, bookingDay };
+  coaches, editCoach, registrations, bookings, newBooking, bookingDay };
 const workspace = document.querySelector('#workspace');
 const identity = document.querySelector('.admin-label');
 const sessionKey = 'wbc.web.admin.session';
@@ -98,6 +98,11 @@ function invalidateAfterWrite(path, data) {
     const [name, readId] = key.split('?')[0].slice(1).split('/');
     let affected;
     if (resource === 'coaches' && id === 'order') affected = (name === 'coaches' && !readId) || name === 'context';
+    else if (resource === 'coaches') affected = (name==='coaches' && (!readId || readId===id)) ||
+      ['context','schedule','classes','class-templates','bookings','overview'].includes(name);
+    else if (resource === 'bookings') affected = ['bookings','overview','accounts','parents','classes','schedule','users'].includes(name);
+    else if (['classes','schedule','class-sessions','class-templates'].includes(resource))
+      affected=['schedule','classes','class-templates','bookings','overview','accounts','parents'].includes(name);
     else if (resource === 'announcements') affected = name === 'announcements';
     else if (resource === 'player-links') {
       const player = new URLSearchParams(key.split('?')[1]).get('playerId');
@@ -184,11 +189,11 @@ async function dashboard(ctx) {
   const year = date => date.slice(0, 4);
   const range = (year(firstDay) !== year(today) ? year(firstDay) + '年' : '') + monthDay(firstDay) + ' — ' +
     (year(firstDay) !== year(lastDay) ? year(lastDay) + '年' : '') + monthDay(lastDay);
-  ctx.show(html`${title('工作台', link('＋ 新增团课', 'newClass', { date: firstDay > today ? firstDay : today }, 'wb'))}
+  ctx.show(html`${title('工作台', link('＋ 新增课程', 'newClass', { date: firstDay > today ? firstDay : today }, 'wb'))}
     <div class="section-head week-head"><h2>${range}</h2>${controls}</div>
-    <div class="summary-band"><div><small>大团课班次</small><b>${groups.filter(row => row.classKind === 'LARGE').length}</b></div>
-    <div><small>团课已占名额</small><b>${groups.reduce((n, row) => n + row.bookedCount, 0)}</b></div>
-    <div><small>小班课班次</small><b>${groups.filter(row=>row.classKind==='SMALL').length}</b></div></div>
+    <div class="summary-band"><div><small>大团队训练班次</small><b>${groups.filter(row => row.classKind === 'LARGE').length}</b></div>
+    <div><small>课程已占名额</small><b>${groups.reduce((n, row) => n + row.bookedCount, 0)}</b></div>
+    <div><small>精品小团课班次</small><b>${groups.filter(row=>row.classKind==='SMALL').length}</b></div></div>
     ${box('周排课', lessons.length ? classTable(lessons, undefined, true) : empty('这周暂无排课'), link('查看周课表', 'schedule', { date: currentWeek ? today : firstDay }))}
     <div class="split equal">${task('队员注册审核', applications.total + ' 个待审核申请', 'registrations', '去审核', first ? '最早提交于 ' + datetime(first) : '暂无待审核申请')}
     ${task('预约审核', pending.total + ' 笔预约待确认', 'bookings', '去确认', pending.first ? '下一节课于 ' + datetime(pending.first) + ' 开始' : '暂无待确认预约', { view: 'pending' })}</div>`);

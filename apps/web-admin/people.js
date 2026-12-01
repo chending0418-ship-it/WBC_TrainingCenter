@@ -7,13 +7,13 @@ const directoryChoices = [['submitted', '已提交队员资料'], ['missing', '�
 const nameOf = family => family.childName || '未填写队员资料';
 const stateOf = family => regLabels[family.registrationStatus || 'UNREGISTERED'];
 const h = minutes => Number(((minutes || 0)/60).toFixed(2));
-const sourceLabel = {PASS:'大团课年卡',LARGE:'大团课',SMALL:'小班课'};
+const sourceLabel = {PASS:'大团队训练年卡',LARGE:'大团队训练',SMALL:'精品小团课'};
 const kindLabel = {OPEN:'开通年卡',CREDIT:'购买课时',ADJUST:'调整课时',REVERSE:'撤销',HOLD:'预约占用',RELEASE:'释放占用',USE:'训练结算',CANCEL:'取消扣时'};
 function balances(person) {
   const a=person.hours || person;
   return html`<div class="form-pad">${table(['权益','可预约','已用','已占用','剩余'],[
-    ...(a.annual?[[a.year+' 大团课年卡','全年畅用',h(a.passUsed)+' 小时','—','—']]:[]),
-    ...[['大团课',a.large],['小班课',a.small]].map(([label,b])=>[label,...[b.available,b.used,b.held,b.remaining].map(n=>h(n)+' 小时')])])}</div>`;
+    ...(a.annual?[[a.year+' 大团队训练年卡','全年畅用',h(a.passUsed)+' 小时','—','—']]:[]),
+    ...[['大团队训练',a.large],['精品小团课',a.small]].map(([label,b])=>[label,...[b.available,b.used,b.held,b.remaining].map(n=>h(n)+' 小时')])])}</div>`;
 }
 
 export async function people(ctx) {
@@ -50,7 +50,7 @@ export async function people(ctx) {
     ]);
     const count = rows.length === 50 ? '显示前 50 名，请搜索缩小范围' : '共 ' + rows.length + (missing ? ' 个账户' : ' 名');
     result.innerHTML = box(missing ? '未提交资料的账户' : '队员名单',
-      table([missing ? '账户' : '队员', '出生年月 · 性别', '联系人 · 尾号', '注册状态', '大团课可约', '小班课可约', ''], contents, missing ? '未找到符合条件的账户' : '未找到符合条件的队员'),
+      table([missing ? '账户' : '队员', '出生年月 · 性别', '联系人 · 尾号', '注册状态', '大团队训练可约', '精品小团课可约', ''], contents, missing ? '未找到符合条件的账户' : '未找到符合条件的队员'),
       html`<span class="secondary">${count}</span>`).value;
   }
   function update() {
@@ -96,7 +96,7 @@ export async function person(ctx) {
     try {
       const bookings = await ctx.api(accountUrl(id) + '/bookings?limit=12');
       if (ctx.active()) recent.querySelector('div').innerHTML = table(['开课时间','课程','教练','小时','状态'],bookings.map(b =>
-        [datetime(b.startsAt),b.title,b.coachName,h(b.points),stamp(bookingLabels[b.status])]), '暂无预约').value;
+        [datetime(b.startsAt),b.title,b.coachName,h(b.points),stamp(b.cancelRequestId?'取消待审核':bookingLabels[b.status])]), '暂无预约').value;
     } catch (error) { loaded = false; if (ctx.active()) ctx.notice(error.message); }
   };
   const jersey = root.querySelector('#jersey');
@@ -143,8 +143,8 @@ export async function person(ctx) {
 }
 
 const operations = [
-  ['PASS', '开通大团课年卡'], ['LARGE', '增加大团课课时'], ['SMALL', '增加小班课课时'],
-  ['ADJUST_LARGE', '调整大团课课时'], ['ADJUST_SMALL', '调整小班课课时']
+  ['PASS', '开通大团队训练年卡'], ['LARGE', '增加大团队训练课时'], ['SMALL', '增加精品小团课课时'],
+  ['ADJUST_LARGE', '调整大团队训练课时'], ['ADJUST_SMALL', '调整精品小团课课时']
 ];
 function hourPack(label, term, bucket) {
   return html`<div class="hour-pack"><div class="pack-title"><b>${label}</b><small>${term}</small></div>
@@ -169,7 +169,7 @@ export async function finance(ctx) {
   const home = {id,year};
   const identity = html`<div class="account-line member-strip"><small>当前队员</small><b>${account.childName}${annualBadge(account.currentAnnual)}</b>
     ${account.jerseyNumber ? stamp('#'+account.jerseyNumber) : ''}${link('搜索并更换','people',{choose:'finance',mode:operation?.[0]})}</div>`;
-  const yearField = html`<label class="finance-year">大团课权益年度 <input type="number" id="year" min="2000" max="2100" value="${year}"></label>`;
+  const yearField = html`<label class="finance-year">大团队训练权益年度 <input type="number" id="year" min="2000" max="2100" value="${year}"></label>`;
   const bindYear = root => {
     const input = root.querySelector('#year');
     if (input) input.onchange = () => {
@@ -188,15 +188,15 @@ export async function finance(ctx) {
     const entries = account.entries.map(e => [datetime(e.createdAt),html`${kindLabel[e.kind]}<small class="entry-note">${e.reason}</small>`,
       sourceLabel[e.source]+' · '+(e.kind==='OPEN'?'全年畅用':(e.delta>0?'+':'')+h(e.delta||e.minutes)+' 小时'),
       ['CREDIT','OPEN','ADJUST'].includes(e.kind)&&!e.reversedBy?html`<button class="txt" data-undo="${e.id}">撤销</button>`:e.reversedBy?'已撤销':'—']);
-    const large = account.annual ? html`<div class="hour-pack pass-pack"><b>${year} 大团课年卡</b><div class="pack-title"><strong>${year>todayYear?'待生效':year<todayYear?'已到期':'全年畅用'}</strong>
+    const large = account.annual ? html`<div class="hour-pack pass-pack"><b>${year} 大团队训练年卡</b><div class="pack-title"><strong>${year>todayYear?'待生效':year<todayYear?'已到期':'全年畅用'}</strong>
       <span>本年已用 ${h(account.passUsed)} 小时</span></div><small>${year} 年 1 月 1 日至 12 月 31 日</small></div>
-      <div class="hour-pack pack-title"><span>另购大团课可约课时</span><b>${h(account.large.available)} 小时</b></div>`
-      : hourPack('大团课课时','至 '+year+'.12.31',account.large);
+      <div class="hour-pack pack-title"><span>另购大团队训练可约课时</span><b>${h(account.large.available)} 小时</b></div>`
+      : hourPack('大团队训练课时','用完为止',account.large);
     const credits = operations.slice(0,3).map(([key,label],index) => link(html`<span><b>${label}</b>
-      <small>${['选择适用年度，全年畅用','选择适用年度，录入小时数','录入小时数，用完为止'][index]}</small></span><span aria-hidden="true">›</span>`,
+      <small>${['选择适用年度，全年畅用','20、30、40、50 小时，用完为止','录入小时数，用完为止'][index]}</small></span><span aria-hidden="true">›</span>`,
       'finance',{...home,mode:key},'fund-link'));
     const root = ctx.show(html`${title('课时管理')}${identity}<div class="split equal hour-layout">
-      ${box('队员权益',html`<div class="fund-stack">${large}${hourPack('小班课课时','用完为止',account.small)}
+      ${box('队员权益',html`<div class="fund-stack">${large}${hourPack('精品小团课课时','用完为止',account.small)}
       ${buttons(link('调整课时','finance',{...home,mode:'adjust'},'wb outline'),link('办理入账','finance',{...home,mode:'PASS'},'wb'))}</div>`,yearField)}
       <div>${box('办理入账',html`<div class="fund-stack">${credits}</div>`)}${box('最近流水',
       table(['日期','事项','权益 / 变动',''],entries,'暂无课时记录'),
@@ -221,8 +221,8 @@ export async function finance(ctx) {
   const root = ctx.show(html`${title(label,link('返回课时管理','finance',home))}${identity}
     <div class="split equal hour-layout">${box(adjusting?'调整信息':'入账信息',html`<form class="form-pad">
     ${select('办理项目','operation',adjusting?operations.slice(3):operations.slice(0,3),op)}
-    ${small?'':yearField}${pass?'':field(adjusting?'调整小时数（扣减填负数）':'购买小时数','amount','',{type:'number'})}
-    <p class="quiet-text">${small?'小班课课时用完为止。':year+' 年 1 月 1 日至 12 月 31 日'}</p>
+    ${pass?yearField:''}${op==='LARGE'? select('购买课时包','amount',[20,30,40,50].map(n=>[String(n),n+' 小时']),'20') :pass?'':field(adjusting?'调整小时数（扣减填负数）':'购买小时数','amount','',{type:'number'})}
+    <p class="quiet-text">${!pass?'另购课时用完为止。':year+' 年 1 月 1 日至 12 月 31 日'}</p>
     ${adjusting?html`<div id="training" hidden>${select('关联训练（选填）','trainingId',[['','不关联训练']],'')}<button type="button" class="txt" data-search>查询历史训练</button></div>`:''}
     ${field(adjusting?'调整原因':'入账备注','reason','',{maxLength:100})}${buttons(submit(action))}</form>`)}
     ${box('办理后',html`<div class="form-pad">${details([['办理队员',account.childName+(account.jerseyNumber?'　#'+account.jerseyNumber:'')],
@@ -233,10 +233,10 @@ export async function finance(ctx) {
   f.operation.onchange = () => ctx.navigate('finance',{...home,mode:f.operation.value});
   function update() {
     if (adjusting) root.querySelector('#training').hidden = !(Number(f.amount.value)<0);
-    root.querySelector('#projected').textContent = pass ? year+' 年大团课全年畅用' :
-      (small?'小班课':'大团课')+'可约 '+h((small?account.small:account.large).available+Math.round(Number(f.amount.value||0)*60))+' 小时';
+    root.querySelector('#projected').textContent = pass ? year+' 年大团队训练全年畅用' :
+      (small?'精品小团课':'大团队训练')+'可约 '+h((small?account.small:account.large).available+Math.round(Number(f.amount.value||0)*60))+' 小时';
   }
-  if (f.amount) { f.amount.step='any'; f.amount.oninput=update; }
+  if (f.amount) { if (adjusting || small) f.amount.step='any'; f.amount.oninput=f.amount.onchange=update; }
   update();
   let cursor='';
   const search = root.querySelector('[data-search]');
@@ -254,7 +254,7 @@ export async function finance(ctx) {
     ctx.perform(async()=>{
       if(!pass&&(!minutes||!Number.isSafeInteger(minutes)||Math.abs(amount*60-minutes)>0.00001||(!adjusting&&minutes<0)))
         throw Error('请输入有效的小时数，最小单位为一分钟。');
-      if(await confirmAction(action,account.childName+' · '+(small?'':year+' 年 · ')+label+(pass?'':' '+amount+' 小时')) && ctx.active())
+      if(await confirmAction(action,account.childName+' · '+(pass?year+' 年 · ':'')+label+(pass?'':' '+amount+' 小时')) && ctx.active())
         await save({source,kind,year,minutes,reason:f.reason.value.trim(),trainingId:adjusting&&minutes<0?f.trainingId.value:undefined});
     });
   };

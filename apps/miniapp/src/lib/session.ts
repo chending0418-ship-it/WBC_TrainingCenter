@@ -160,6 +160,8 @@ function parentReadAffected(write: string, read: string, data?: object, changedD
     return ['/api/me/players','/api/me/registration','/api/me/child','/api/me/contact','/api/me/contact-profile','/api/me/wallets','/api/me/bookings'].includes(read.split('?')[0]);
   if (write === '/api/me/contact' || write === '/api/me/contact-profile') return ['/api/me/contact','/api/me/contact-profile','/api/me/registration'].includes(read);
   if (write.startsWith('/api/me/announcements/')) return read.startsWith('/api/me/announcements');
+  if (write.startsWith('/api/me/bookings/') && write.endsWith('/cancellation')) return read.startsWith('/api/me/bookings') ||
+    (read.startsWith('/api/schedule') && (!changedDate || read === '/api/schedule?week='+mondayOfWeek(changedDate)));
   if (write === '/api/bookings' || write.startsWith('/api/me/bookings/')) {
     const [resource, query] = read.split('?');
     if (['/api/me/bookings','/api/me/account','/api/me/wallets','/api/me/players'].includes(resource)) return true;
@@ -198,6 +200,7 @@ export async function roleRequest<T>(role: SessionRole, path: string, method: Me
       if (owner !== undefined && owner !== playerId && !resource.startsWith('/api/schedule') && !['/api/me/players','/api/me/player-links','/api/me/contact','/api/me/contact-profile'].includes(path)) return false;
       return parentReadAffected(path,resource,data,changedDate);
     });
+    if (path === '/api/coach/me/avatar') invalidatePublicRead('/api/public/coaches');
     if (role==='PARENT' && path==='/api/bookings')invalidatePublicRead(publicSchedulePath);
     if (role === 'PARENT' && path === '/api/bookings' && data && 'coachId' in data)
       invalidatePublicSlots(String(data.coachId), changedDate);
@@ -221,7 +224,8 @@ export async function roleRequest<T>(role: SessionRole, path: string, method: Me
     const result = method === 'GET' && !data ? await cache.read(cacheKey(path, playerId), perform) : await perform();
     if (session !== active) throw new RequestError('NOT_AUTHORIZED', '登录身份已切换', 401);
     if (mutation) {
-      const start = path === '/api/bookings' && result && typeof result === 'object' && 'startsAt' in result ? result.startsAt : null;
+      const start = path === '/api/bookings' && result && typeof result === 'object' && 'startsAt' in result ? result.startsAt :
+        path.endsWith('/cancellation') && data && 'startsAt' in data ? data.startsAt : null;
       invalidateAffected(typeof start === 'string' ? localTimestamp(start).slice(0,10) : undefined);
     }
     return result;
