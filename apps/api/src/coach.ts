@@ -62,13 +62,13 @@ export function registerCoachRoutes(app: FastifyInstance, db: DatabaseSync, cloc
     const lower = dateAt(from);
     const upper = dateAt(addDays(to, 1));
     const rows = db.prepare(`
-      SELECT s.id, 'GROUP' AS type, s.class_kind AS classKind, s.title, s.training_plan AS trainingPlan, s.venue, s.starts_at AS startsAt, s.ends_at AS endsAt, child.name AS childName, EXISTS(SELECT 1 FROM annual_passes ap WHERE ap.player_id=b.player_id AND ap.year=CAST(strftime('%Y',s.starts_at,'+8 hours') AS INTEGER)) AS annual
+      SELECT s.id, 'GROUP' AS type, s.class_kind AS classKind, s.status, s.title, s.training_plan AS trainingPlan, s.venue, s.starts_at AS startsAt, s.ends_at AS endsAt, child.name AS childName, EXISTS(SELECT 1 FROM annual_passes ap WHERE ap.player_id=b.player_id AND ap.year=CAST(strftime('%Y',s.starts_at,'+8 hours') AS INTEGER)) AS annual
       FROM class_coach_assignments a JOIN class_sessions s ON s.id = a.class_id
       LEFT JOIN bookings b ON b.class_id = s.id AND b.status = 'CONFIRMED' AND b.approval_pending = 0
       LEFT JOIN children child ON child.player_id = b.player_id
-      WHERE a.coach_id = ? AND s.status = 'PUBLISHED' AND s.starts_at >= ? AND s.starts_at < ?
+      WHERE a.coach_id = ? AND s.deleted_at IS NULL AND (s.status = 'PUBLISHED' OR s.starts_at <= ?) AND s.starts_at >= ? AND s.starts_at < ?
       ORDER BY s.starts_at, s.id, childName
-    `).all(coachId, lower, upper) as unknown as LessonRow[];
+    `).all(coachId, clock().toISOString(), lower, upper) as unknown as LessonRow[];
     const lessons = new Map<string, CoachLesson>();
     for (const { childName, annual, ...lesson } of rows) {
       const key = lesson.type + '-' + lesson.id;

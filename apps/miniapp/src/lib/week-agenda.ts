@@ -11,7 +11,7 @@ export function weekDates(anchor: string) {
   });
 }
 
-export function weekAgenda<T>(anchor: string, today: string, last: string, entries: Map<string, T[]>) {
+export function weekAgenda<T>(anchor: string, today: string, last: string, entries: Map<string, T[]>, allowHistory = false) {
   const days = weekDates(anchor);
   const first = days[0].date;
   const lastDay = days[6].date;
@@ -19,15 +19,15 @@ export function weekAgenda<T>(anchor: string, today: string, last: string, entri
   const groups = dates.filter(day => !day.outside && day.count).map(day => ({ ...day, lessons: entries.get(day.date)! }));
   return {
     dates, groups, total: groups.reduce((sum, group) => sum + group.count, 0),
-    weekLabel: dateLabel(first) + ' — ' + (first.slice(0, 7) === lastDay.slice(0, 7) ? days[6].day + '日' : dateLabel(lastDay)),
-    hasPrevious: first > mondayOfWeek(today), hasNext: lastDay < last
+    weekLabel: (allowHistory && first.slice(0, 4) !== today.slice(0, 4) ? first.slice(0, 4) + '年' : '') + dateLabel(first) + ' — ' + (first.slice(0, 7) === lastDay.slice(0, 7) ? days[6].day + '日' : dateLabel(lastDay)),
+    hasPrevious: allowHistory || first > mondayOfWeek(today), hasNext: lastDay < last
   };
 }
 
 export function adjacentWeek(date: string, step: number, today: string, last: string) {
   const start = addDays(mondayOfWeek(date), step < 0 ? -7 : 7);
-  if (start < mondayOfWeek(today) || start > last) return;
-  return start < today ? today : start;
+  if (start > last) return;
+  return start === mondayOfWeek(today) ? today : start;
 }
 
 export function goToAgendaDay(date: string, count: number, emptyLabel = '暂无课程') {

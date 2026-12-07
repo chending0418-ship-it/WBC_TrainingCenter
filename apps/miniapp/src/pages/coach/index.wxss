@@ -33,7 +33,7 @@
 .week-controls button::after, .plan-toggle::after { border: 0; }
 .week-controls .chevron { border-color: white; }
 .week-controls .previous { transform: rotate(-135deg); }
-.coach-roster { align-items: baseline; color: #443a3c; }
+.coach-roster { flex-wrap: wrap; align-items: baseline; color: #443a3c; }
 .coach-roster > text:first-child { flex-shrink: 0; font-weight: 600; }
 .coach-roster > text + text { text-align: right; overflow-wrap: anywhere; }
 .plan-block { margin-top: 8px; padding-top: 4px; border-top: 1px solid #e9e3df; }

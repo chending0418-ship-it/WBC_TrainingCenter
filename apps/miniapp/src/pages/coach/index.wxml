@@ -34,13 +34,18 @@
         <view class="review-time-line"><text class="card-time">{{item.hours}}</text><text class="kind-tag">{{hr.source(item.classKind || item.source)}}</text></view>
         <view class="card-head"><text class="card-title">{{item.title}}</text></view>
         <view class="card-note">{{item.venue}}</view>
-        <view class="card-footer coach-roster"><text>已预约 {{item.bookedCount}} 人</text><view wx:for="{{item.attendees}}" wx:for-item="member" wx:key="index">{{member.name}}<image wx:if="{{member.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" /></view></view>
-        <view wx:if="{{item.trainingPlan}}" class="plan-block">
-          <view class="plan-heading"><text>训练计划</text>
-            <button class="plan-toggle" data-key="{{item.key}}" bindtap="togglePlan" aria-expanded="{{expandedPlan === item.key}}" hover-class="press">{{expandedPlan === item.key ? '收起计划' : '查看完整计划'}}</button>
-          </view>
-          <view class="training-plan {{expandedPlan === item.key ? '' : 'plan-preview'}}">{{item.trainingPlan}}</view>
+        <view wx:if="{{item.started}}" class="plan-heading"><text>已确认 {{item.bookedCount}} 人{{item.status === 'CLOSED' ? ' · 已停开' : ''}}</text>
+          <button class="plan-toggle" data-key="{{item.key}}" bindtap="togglePlan" aria-expanded="{{expandedPlan === item.key}}" hover-class="press">{{expandedPlan === item.key ? '收起' : '详情'}}</button>
         </view>
+        <block wx:if="{{!item.started || expandedPlan === item.key}}">
+          <view class="card-footer coach-roster"><text>{{item.started ? '已确认队员' : '已确认 ' + item.bookedCount + ' 人'}}</text><text wx:if="{{!item.bookedCount}}">暂无</text><view wx:for="{{item.attendees}}" wx:for-item="member" wx:key="index">{{member.name}}<image wx:if="{{member.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" /></view></view>
+          <view wx:if="{{item.trainingPlan || item.started}}" class="plan-block">
+            <view class="plan-heading"><text>训练计划</text>
+              <button wx:if="{{!item.started}}" class="plan-toggle" data-key="{{item.key}}" bindtap="togglePlan" aria-expanded="{{expandedPlan === item.key}}" hover-class="press">{{expandedPlan === item.key ? '收起计划' : '查看完整计划'}}</button>
+            </view>
+            <view class="training-plan {{item.started || expandedPlan === item.key ? '' : 'plan-preview'}}">{{item.trainingPlan || '未填写'}}</view>
+          </view>
+        </block>
       </view>
     </view>
   </block>

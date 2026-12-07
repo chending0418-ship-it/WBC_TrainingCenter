@@ -13,7 +13,7 @@ import { registerLinkAdmin } from './player-links.ts';
 import { searchParents } from './parent-contact.ts';
 import { registrations, reviewRegistration } from './registration.ts';
 import { roleSessions } from './role-session.ts';
-import { businessExport } from './business-export.ts';
+import { businessExport, schedulePreview } from './business-export.ts';
 import { accountRoles, saveRoles } from './account-roles.ts';
 import { addCoach, coachPhoto, coachDraft, listCoaches, reorderCoaches, updateCoach } from './staff-coaches.ts';
 import { pastTrainingSql, ledgerChoices } from './staff-ledger.ts';
@@ -307,7 +307,10 @@ export function registerStaffRoutes(
     routes.post('/registrations/:id/review', async request => reviewRegistration(db, requiredText(object(request.params).id),
       request.body, actor(request), clock()));
     routes.get('/exports/:category', async (request, reply) => {
-      const file = businessExport(db, object(request.params).category, object(request.query).format);
+      const { category } = object(request.params);
+      const query = object(request.query);
+      if (category === 'schedule' && query.format === 'preview') return schedulePreview(db, query);
+      const file = businessExport(db, category, query.format, query);
       return reply.type(file.type).header('Cache-Control', 'no-store')
         .header('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(file.filename)).send(file.body);
     });

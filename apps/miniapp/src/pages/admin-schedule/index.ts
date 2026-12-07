@@ -4,7 +4,7 @@ import { assignedCoachIds, changeClassCoaches, classCoachEditor } from '../../li
 import { allowPage, hasFreshRead } from '../../lib/session';
 import type { ClassDraft, ClassStatus, Coach, CoachHours, ManagedLesson, ManagedTemplate } from '../../../../../packages/shared/contracts.js';
 import { errorMessage } from '../../lib/client';
-import { mondayOfWeek } from '../../lib/private-availability';
+import { addDays, mondayOfWeek } from '../../lib/private-availability';
 import { timeRange } from '../../lib/display';
 import { confirmAction, dayOfWeek, minuteString, parseMinutes, staffApi, staffContext, staffWrite, weekdays } from '../../lib/staff';
 
@@ -35,6 +35,9 @@ Page({
     windows: [] as { key: number; start: string; end: string }[],
     exceptions: [] as (CoachHours['exceptions'][number] & { label: string })[],
     blocking: false, blockStart: '', blockEnd: '', blockReason: ''
+  },
+  onLoad(options) {
+    if (options.date && /^\d{4}-\d{2}-\d{2}$/.test(options.date)) this.setData({ date: options.date, expandedId: options.id || '' });
   },
   onShow() {
     const authorized = allowPage('ADMIN');
@@ -74,7 +77,7 @@ Page({
             names: row.type === 'PRIVATE' ? row.childName : row.attendees.map(attendee => attendee.childName).join('、') });
           byDate.set(row.date, day);
         }
-        this.setData(weekAgenda(date, this.data.today, this.data.lastDate, byDate));
+        this.setData(weekAgenda(date, this.data.today, this.data.lastDate, byDate, true));
       } else if (mode === 'templates') {
         const templates = await staffApi<ManagedTemplate[]>(path);
         if (current === request) this.setData({ templates: templates.map(template => ({
@@ -106,7 +109,7 @@ Page({
   jumpDay(event: WechatMiniprogram.TouchEvent) {
     const day = this.data.dates.find(item => item.date === event.currentTarget.dataset.date);
     if (!day || day.outside || this.data.busy) return;
-    if (day.date >= this.data.today) this.setData({ date: day.date });
+    this.setData({ date: day.date });
     goToAgendaDay(day.date, day.count, '暂无课程');
   },
   toggleDetails(event: WechatMiniprogram.TouchEvent) {
@@ -130,7 +133,7 @@ Page({
   newClass() {
     const repeat = this.data.mode === 'templates';
     this.setData({
-      editor: { id: '', title: '', trainingPlan: '', venue: '训练室 A', date: repeat ? this.data.today : this.data.date,
+      editor: { id: '', title: '', trainingPlan: '', venue: '训练室 A', date: repeat || this.data.date < this.data.today ? this.data.today : this.data.date,
         time: '17:30', capacity: '6', classKind:'LARGE', feeHours: '1', endTime:'18:30', feeEdited:false,
         status: 'PUBLISHED', ...classCoachEditor(this.data.coaches), repeat },
       days: weekdays.map((label, index) => ({ label, index, active: false })), saveError: ''
@@ -168,11 +171,14 @@ Page({
   },
   editClass(event: WechatMiniprogram.TouchEvent) {
     const row = this.findClass(String(event.currentTarget.dataset.id));
-    if (!row) return;
+    if (!row || this.data.busy) return;
+    const copy = event.currentTarget.dataset.action === 'copy';
+    if (copy !== (Date.parse(row.startsAt) <= Date.now())) { void this.refresh(); return; }
     this.setData({
-      editor: { id: row.id, title: row.title, trainingPlan: row.trainingPlan, venue: row.venue, date: row.date,
+      days: weekdays.map((label, index) => ({ label, index, active: false })),
+      editor: { id: copy ? '' : row.id, title: row.title, trainingPlan: row.trainingPlan, venue: row.venue, date: copy ? addDays(this.data.today, 1) : row.date,
         time: minuteString(row.startMinute), capacity: String(row.capacity),
-        classKind:row.classKind??'LARGE', feeHours: String(row.points/60), endTime: minuteString((row.startMinute + row.duration)%1440), feeEdited:row.points !== Math.max(30,row.duration), status: row.status,
+        classKind:row.classKind??'LARGE', feeHours: String(row.points/60), endTime: minuteString((row.startMinute + row.duration)%1440), feeEdited:row.points !== Math.max(30,row.duration), status: copy ? 'PUBLISHED' : row.status,
         ...classCoachEditor(this.data.coaches, row), repeat: false }, saveError: ''
     });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
@@ -267,7 +273,7 @@ Page({
   async deleteLesson(event: WechatMiniprogram.TouchEvent) {
     const id = String(event.currentTarget.dataset.id);
     const row = this.data.groups.flatMap(day => day.lessons).find(item => item.id === id);
-    if (this.data.busy || !row) return;
+    if (this.data.busy || !row || Date.parse(row.startsAt) <= Date.now()) return;
     const bookedCount = row.type === 'PRIVATE' ? 1 : row.bookedCount;
     this.setData({ busy: true, saveError: '' });
     try {
@@ -286,7 +292,7 @@ Page({
   chooseKind(e:WechatMiniprogram.PickerChange){ this.setData({'editor.classKind':Number(e.detail.value)===1?'SMALL':'LARGE'}); },
   async toggleClass(event: WechatMiniprogram.TouchEvent) {
     const row = this.findClass(String(event.currentTarget.dataset.id));
-    if (this.data.busy || !row) return;
+    if (this.data.busy || !row || Date.parse(row.startsAt) <= Date.now()) return;
     const closing = row.status === 'PUBLISHED';
     this.setData({ busy: true, saveError: '' });
     try {
