@@ -33,6 +33,7 @@ export interface FamilyReservation {
   id:string; playerId:string; playerName:string; cancelRequestId:string|null; deniedCancelId:string|null;
 }
 export interface Course extends PublicCourse {
+  status?: ClassStatus;
   familyBookings?: FamilyReservation[];
   trainingPlan: string;
   points: number;
@@ -222,6 +223,7 @@ export interface StaffAccount extends Account {
 }
 
 export interface CoachLesson {
+  status?: ClassStatus;
   classKind?: ClassKind;
   trainingPlan: string | null;
   id: string;

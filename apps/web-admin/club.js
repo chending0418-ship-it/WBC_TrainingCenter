@@ -1,23 +1,58 @@
-import { html, title, box, buttons, options, select, submit, table, confirmAction } from './ui.js';
+import { html, title, box, buttons, field, mondayOfWeek, options, select, submit, table, confirmAction } from './ui.js';
 
 const categories = [['players', '队员档案'], ['bookings', '预约历史'], ['deductions', '课时扣减明细']];
-export function exportsPage(ctx) {
+export async function exportsPage(ctx) {
+  const { today } = await ctx.api('/context');
+  const from = ctx.query.get('from') || mondayOfWeek(today);
+  const to = ctx.query.get('to') || today;
+  const queried = ctx.query.has('from') && ctx.query.has('to');
+  const offset = Number(ctx.query.get('offset') || 0);
+  const range = new URLSearchParams({ from, to });
+  const report = queried ? await ctx.api('/exports/schedule?format=preview&' + range + '&offset=' + offset) : null;
   const root = ctx.show(html`${title('信息导出')}${box('导出业务记录', html`<form class="form-pad">
     ${select('数据类别', 'category', categories, 'players')}${select('文件格式', 'format', [['csv', 'CSV'], ['pdf', 'PDF']], 'csv')}
-    ${submit('下载文件')}</form>`)}`);
+    ${submit('下载文件')}</form>`)}
+    ${box('按日期查询排课', html`<form class="form-pad tool-row" id="schedule-query">
+      ${field('开始日期','from',from,{type:'date'})}${field('结束日期','to',to,{type:'date'})}${submit('查询排课')}</form>
+      ${report ? html`<div class="form-pad"><p>${from} 至 ${to}</p>
+        ${table(report.headers, report.rows, '所选日期内暂无排课')}
+        <div class="buttons">
+          ${offset ? html`<button class="wb outline" data-offset="${offset - 20}">上一页</button>` : ''}
+          ${report.hasNext ? html`<button class="wb outline" data-offset="${offset + 20}">下一页</button>` : ''}
+          <button class="wb outline" data-format="csv">导出 CSV</button><button class="wb outline" data-format="pdf">导出 PDF</button>
+        </div></div>` : ''}`)}`);
+  if (!root) return;
+  const filterForm = root.querySelector('#schedule-query');
+  filterForm.to.min = filterForm.from.value;
+  filterForm.from.oninput = () => { filterForm.to.min = filterForm.from.value; };
+  filterForm.onsubmit = event => {
+    event.preventDefault();
+    if (queried && !offset && from === filterForm.from.value && to === filterForm.to.value) ctx.refresh();
+    else ctx.navigate('exportsPage', { from: filterForm.from.value, to: filterForm.to.value });
+  };
+  for (const button of root.querySelectorAll('[data-offset]')) button.onclick = () =>
+    ctx.navigate('exportsPage', { from, to, offset: button.dataset.offset });
+  for (const button of root.querySelectorAll('[data-format]')) button.onclick = () => {
+    const format = button.dataset.format;
+    download('/exports/schedule?format=' + format + '&' + range, '排课明细_' + from + '_' + to + '.' + format);
+  };
   const form = root.querySelector('form');
   form.onsubmit = event => {
     event.preventDefault();
+    download('/exports/' + form.category.value + '?format=' + form.format.value,
+      form.category.selectedOptions[0].text + '.' + form.format.value);
+  };
+  function download(url, filename) {
     ctx.perform(async () => {
-      const blob = await ctx.download('/exports/' + form.category.value + '?format=' + form.format.value);
+      const blob = await ctx.download(url);
       if (!ctx.active()) return;
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = form.category.selectedOptions[0].text + '.' + form.format.value;
+      a.download = filename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     });
-  };
+  }
 }
 
 export async function roles(ctx) {

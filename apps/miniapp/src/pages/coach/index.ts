@@ -8,7 +8,7 @@ import { dateLabel, localTimestamp, timeRange } from '../../lib/display';
 type Period = 'today' | 'week';
 type Day = {
   date: string; label: string;
-  lessons: (CoachLesson & { key: string; hours: string; names: string })[];
+  lessons: (CoachLesson & { key: string; hours: string; started: boolean })[];
 };
 function schedulePath(period: Period, date: string) {
   return '/api/coach/me/schedule?period=' + period + (date && period === 'week' ? '&date=' + date : '');
@@ -27,7 +27,7 @@ function groupLessons(lessons: CoachLesson[]): Day[] {
       ...lesson,
       key: lesson.type + '-' + lesson.id,
       hours: timeRange(lesson.startsAt, lesson.endsAt),
-      names: lesson.childNames.join('、')
+      started: Date.parse(lesson.startsAt) <= Date.now()
     });
   }
   return [...days.values()];

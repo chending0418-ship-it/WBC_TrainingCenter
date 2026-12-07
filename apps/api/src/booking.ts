@@ -72,10 +72,11 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     return { today, lastDate, from: dateAt(from), until: dateAt(addDays(lastDate, 1)) };
   }
 
-  const publishedClasses = `
+  const availableClass = `s.status = 'PUBLISHED' AND ${sessionRoster.enabled} AND ${templateAllowsBooking}`;
+  const classList = (visibility: string) => `
     FROM class_sessions s
     LEFT JOIN course_types t ON t.id = s.course_type_id
-    WHERE s.status = 'PUBLISHED' AND ${sessionRoster.enabled} AND ${templateAllowsBooking} AND s.starts_at >= ? AND s.starts_at < ?
+    WHERE s.starts_at >= ? AND s.starts_at < ? AND (${visibility})
     ORDER BY s.starts_at, s.id
   `;
 
@@ -84,7 +85,7 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     const monday = addDays(today, -((weekday(today) + 6) % 7));
     const lastDate = addDays(monday, 6);
     const courses = db.prepare(`SELECT ${publicClassFields},s.capacity,
-      (SELECT count(*) FROM bookings b WHERE b.class_id=s.id AND b.status='CONFIRMED') AS bookedCount ${publishedClasses}`).all(dateAt(monday), dateAt(addDays(monday, 7))) as unknown as PublicSchedule['courses'];
+      (SELECT count(*) FROM bookings b WHERE b.class_id=s.id AND b.status='CONFIRMED') AS bookedCount ${classList(availableClass)}`).all(dateAt(monday), dateAt(addDays(monday, 7))) as unknown as PublicSchedule['courses'];
     return { today, lastDate, courses };
   }
 
@@ -100,15 +101,16 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
 
   function weekSchedule(user: string, anchor: string, parent?: string): Omit<Schedule,'coaches'> {
     const { today,lastDate } = horizon();
-    const first = addDays(today,-((weekday(today)+6)%7));
-    const date = anchor < first ? first : anchor > lastDate ? lastDate : anchor;
+    const date = anchor > lastDate ? lastDate : anchor;
     const monday = addDays(date,-((weekday(date)+6)%7));
     const sunday = addDays(monday,6);
-    return { today,lastDate,courses: memberCourses(user,dateAt(monday),dateAt(addDays(sunday < lastDate ? sunday : lastDate,1)),parent) };
+    return { today,lastDate,courses: memberCourses(user,dateAt(monday),dateAt(addDays(sunday < lastDate ? sunday : lastDate,1)),parent,clock().toISOString()) };
   }
 
-  function memberCourses(user: string,from: string,until: string,parent?: string) {
-    const rows = db.prepare(`SELECT ${classFields} ${publishedClasses}`).all(user,from,until) as unknown as ClassRow[];
+  function memberCourses(user: string, from: string, until: string, parent?: string, historyBefore?: string) {
+    const visible = historyBefore ? `s.deleted_at IS NULL AND (s.starts_at <= ? OR (${availableClass}))` : availableClass;
+    const rows = db.prepare(`SELECT ${classFields}, s.status ${classList(visible)}`)
+      .all(user, from, until, ...(historyBefore ? [historyBefore] : [])) as unknown as ClassRow[];
     const reservations = new Map<string,FamilyReservation[]>();
     if (parent && rows.length) {
       const held = db.prepare(`SELECT b.class_id AS classId,b.id,b.player_id AS playerId,c.name AS playerName,
@@ -306,7 +308,7 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     if (booking.status === 'CANCELLED') return;
     if (rejectBooking && (!booking.approval_pending || booking.cancel_request_id))
       throw new ApiError(409, 'ALREADY_PROCESSED', '预约状态已变化，请刷新后核对');
-    if (!override && !rejectBooking && String(booking.starts_at) <= now)
+    if (!override && String(booking.starts_at) <= now)
       throw new ApiError(409, 'CANCEL_NOT_ALLOWED', '课程已开始');
     db.prepare(`UPDATE bookings SET status='CANCELLED', approval_pending=?, cancelled_at=?, refund_points=points,
       cancel_request_id=NULL WHERE id=?`).run(Number(rejectBooking), now, id);

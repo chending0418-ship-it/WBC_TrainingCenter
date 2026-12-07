@@ -467,3 +467,64 @@ test('公告跨管理端共享，按家长显式已读，内容变更后重新�
   const rest=(await app.inject({url:'/api/me/announcements?before='+page.next,headers:parent})).json();
   assert.equal(rest.rows.length,2);assert.equal(rest.next,null);
 });
+
+test('历史周保留原计划与确认名单，历史班次只读', async context => {
+  let clock = now();
+  const { app, db } = fixture(context, ':memory:', () => clock);
+  const parent = await login(app);
+  const admin = await adminSession(app);
+  const confirmed = (await book(app, parent, group, 'history-confirmed')).json().id;
+  await app.inject({ method: 'POST', url: '/api/admin/bookings/' + confirmed + '/approve', headers: admin });
+  const pending = (await book(app, await login(app, 'other-parent'), group, 'history-pending')).json().id;
+  db.prepare('UPDATE class_sessions SET training_plan=? WHERE id=?').run('历史传接球计划', group.classSessionId);
+
+  clock = new Date(dateAt(addDays(date, 15)));
+  const headers = await login(app);
+  const staff = await adminSession(app);
+  const closedId = date + '-stability';
+  db.prepare("UPDATE class_sessions SET status='CLOSED' WHERE id=?").run(closedId);
+  const memberWeek = (await app.inject({ url: '/api/schedule?week=' + date, headers })).json<Schedule>();
+  assert.equal(memberWeek.courses.find(row => row.id === closedId)?.status, 'CLOSED');
+  assert.ok(memberWeek.courses.every(row => row.startsAt < dateAt('2031-01-06')));
+  assert.equal(memberWeek.courses.find(row => row.id === group.classSessionId)?.trainingPlan, '历史传接球计划');
+  const publicWeek = await app.inject({ url: '/api/public/schedule?week=' + date });
+  assert.deepEqual(publicWeek.json(), (await app.inject({ url: '/api/public/schedule' })).json());
+  assert.ok(!publicWeek.json<PublicSchedule>().courses.some(row => row.id === group.classSessionId));
+  assert.doesNotMatch(publicWeek.body, /trainingPlan|attendees|陈同学/);
+
+  const roster = (await app.inject({ url: '/api/admin/classes?date=' + date, headers: staff })).json();
+  assert.deepEqual(roster.find((row: {id: string}) => row.id === group.classSessionId).attendees.map((row: {childName: string}) => row.childName), ['陈同学']);
+  const coach = await app.inject({ method:'POST', url:'/api/dev/coach-session', payload:{profile:'coach-li'} });
+  const lesson = (await app.inject({ url:'/api/coach/me/schedule?period=week&date=' + date,
+    headers:{authorization:'Bearer ' + coach.json().token} })).json().lessons.find((row: {id:string}) => row.id === group.classSessionId);
+  assert.equal(lesson.trainingPlan, '历史传接球计划');
+  assert.deepEqual(lesson.childNames, ['陈同学']);
+
+  assert.equal((await book(app, headers, group, 'too-late')).statusCode, 409);
+  for (const [method, url] of [
+    ['DELETE', '/api/admin/bookings/' + confirmed], ['POST', '/api/admin/bookings/' + pending + '/reject']
+  ] as const) assert.equal((await app.inject({ method, url, headers: staff })).statusCode, 409);
+});
+
+test('排课区间的查询与导出共用含首尾日期的范围，预览分页且保留零预约、停开班次', async context => {
+  const { app, db } = fixture(context);
+  const headers = await adminSession(app);
+  db.prepare("UPDATE class_sessions SET status='CLOSED' WHERE id=?").run(group.classSessionId);
+  const url = '/api/admin/exports/schedule?from=' + date + '&to=2031-01-10&format=';
+  const first = (await app.inject({ url: url + 'preview', headers })).json();
+  const last = (await app.inject({ url: url + 'preview&offset=20', headers })).json();
+  assert.equal(first.rows.length, 20);
+  assert.equal(first.hasNext, true);
+  assert.equal(last.rows.length, 2);
+  assert.equal(last.hasNext, false);
+  assert.deepEqual(first.rows[0].slice(-2), ['0', '已停开']);
+  assert.equal(last.rows[1][0], '2031-01-10');
+  const csv = await app.inject({ url: url + 'csv', headers });
+  assert.equal(csv.body.trim().split('\r\n').length, 23);
+  assert.ok(!csv.body.includes('2031-01-11'));
+  assert.equal((await app.inject({ url: url + 'pdf', headers })).rawPayload.subarray(0,4).toString(), '%PDF');
+  for (const invalid of ['from=2031-01-01&to=2030-12-31', 'from=2030-02-30&to=2030-03-01', 'from=2030-12-31']) {
+    assert.equal((await app.inject({ url:'/api/admin/exports/schedule?format=csv&' + invalid, headers })).statusCode, 400);
+  }
+  assert.equal((await app.inject({ url: url + 'preview' })).statusCode, 401);
+});

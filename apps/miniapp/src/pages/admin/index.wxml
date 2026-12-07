@@ -26,9 +26,9 @@
     <view wx:if="{{agendaOpen}}" class="week-agenda">
       <view wx:for="{{days}}" wx:key="date" wx:for-item="day">
         <view class="week-day">{{day.label}}</view>
-        <view wx:for="{{day.lessons}}" wx:key="id" class="week-lesson">
-          <text>{{item.time}}</text><view>{{item.title}} <text class="kind-tag">{{item.kind}}</text><view class="muted">{{item.venue}}</view></view>
-        </view>
+        <navigator wx:for="{{day.lessons}}" wx:key="id" class="week-lesson" url="/pages/admin-schedule/index?date={{day.date}}&id={{item.id}}">
+          <text>{{item.time}}</text><view>{{item.title}} <text class="kind-tag">{{item.kind}}</text><view class="muted">{{item.venue}}</view></view><text>详情</text>
+        </navigator>
       </view>
     </view>
   </block>

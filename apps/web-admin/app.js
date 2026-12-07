@@ -99,10 +99,10 @@ function invalidateAfterWrite(path, data) {
     let affected;
     if (resource === 'coaches' && id === 'order') affected = (name === 'coaches' && !readId) || name === 'context';
     else if (resource === 'coaches') affected = (name==='coaches' && (!readId || readId===id)) ||
-      ['context','schedule','classes','class-templates','bookings','overview'].includes(name);
-    else if (resource === 'bookings') affected = ['bookings','overview','accounts','parents','classes','schedule','users'].includes(name);
+      ['context','exports','schedule','classes','class-templates','bookings','overview'].includes(name);
+    else if (resource === 'bookings') affected = ['bookings','overview','accounts','parents','exports','classes','schedule','users'].includes(name);
     else if (['classes','schedule','class-sessions','class-templates'].includes(resource))
-      affected=['schedule','classes','class-templates','bookings','overview','accounts','parents'].includes(name);
+      affected=['exports','schedule','classes','class-templates','bookings','overview','accounts','parents'].includes(name);
     else if (resource === 'announcements') affected = name === 'announcements';
     else if (resource === 'player-links') {
       const player = new URLSearchParams(key.split('?')[1]).get('playerId');

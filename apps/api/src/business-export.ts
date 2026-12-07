@@ -2,8 +2,19 @@ import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import PDFDocument from 'pdfkit';
 import { ApiError, bookingStatus } from './booking.ts';
+import { dateInput, integer } from './input.ts';
+import { sessionRoster } from './class-coaches.ts';
+import { addDays, dateAt } from './time.ts';
 
 const reports = {
+  schedule: { title: '排课明细', headers: ['开课日期', '时段', '课程名称', '课型', '教练', '训练场地', '容量', '已确认人数', '班次状态'],
+    query: `SELECT date(s.starts_at, '+8 hours'),
+      strftime('%H:%M',s.starts_at,'+8 hours') || '–' || strftime('%H:%M',s.ends_at,'+8 hours'), s.title,
+      CASE s.class_kind WHEN 'SMALL' THEN '精品小团课' ELSE '大团队训练' END, ${sessionRoster.names}, s.venue, s.capacity,
+      (SELECT count(*) FROM bookings b WHERE b.class_id=s.id AND b.status='CONFIRMED' AND b.approval_pending=0),
+      CASE s.status WHEN 'CLOSED' THEN '已停开' ELSE '已发布' END
+      FROM class_sessions s WHERE s.deleted_at IS NULL AND s.starts_at>=? AND s.starts_at<?
+      ORDER BY s.starts_at,s.id` },
   players: { title: '队员档案', headers: ['队员姓名', '球衣号码', '出生年月', '性别', '联系人', '联系电话', '注册状态'],
     query: `SELECT c.name, c.jersey_number, c.birth_month, CASE c.gender WHEN 'MALE' THEN '男' WHEN 'FEMALE' THEN '女' END,
       p.name AS contact, p.phone, CASE r.status WHEN 'APPROVED' THEN '已通过' WHEN 'PENDING' THEN '待审核' WHEN 'RETURNED' THEN '已退回' ELSE '未注册' END
@@ -28,13 +39,34 @@ function csvCell(value: string) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
-export function businessExport(db: DatabaseSync, category: unknown, format: unknown) {
+function reportData(db: DatabaseSync, category: keyof typeof reports, query: Record<string, unknown>, preview = false) {
+  const report = reports[category];
+  const params: (string | number)[] = [];
+  let title = report.title;
+  if (category === 'schedule') {
+    const from = dateInput(query.from);
+    const to = dateInput(query.to);
+    if (from > to) throw new ApiError(400, 'VALIDATION_ERROR', '结束日期须与开始日期相同或更晚');
+    params.push(dateAt(from), dateAt(addDays(to, 1)));
+    title += '_' + from + '_' + to;
+  }
+  if (preview) params.push(integer(Number(query.offset ?? 0), 0, Number.MAX_SAFE_INTEGER));
+  const statement = db.prepare(report.query + (preview ? ' LIMIT 21 OFFSET ?' : ''));
+  statement.setReturnArrays(true);
+  const rows = (statement.all(...params) as unknown as unknown[][]).map(row => row.map(value => String(value ?? '')));
+  return { title, headers: report.headers, rows };
+}
+
+export function schedulePreview(db: DatabaseSync, query: Record<string, unknown>) {
+  const { headers, rows } = reportData(db, 'schedule', query, true);
+  return { headers, rows: rows.slice(0, 20), hasNext: rows.length > 20 };
+}
+
+export function businessExport(db: DatabaseSync, category: unknown, format: unknown, query: Record<string, unknown> = {}) {
   if (typeof category !== 'string' || !Object.hasOwn(reports, category) || (format !== 'csv' && format !== 'pdf'))
     throw new ApiError(400, 'VALIDATION_ERROR', '请选择导出类别和文件格式');
-  const report = reports[category as keyof typeof reports];
-  const statement = db.prepare(report.query);
-  statement.setReturnArrays(true);
-  const rows = (statement.all() as unknown as unknown[][]).map(row => row.map(value => String(value ?? '')));
+  const report = reportData(db, category as keyof typeof reports, query);
+  const { rows } = report;
   const filename = report.title + '.' + format;
   if (format === 'csv') return { filename, type: 'text/csv; charset=utf-8',
     body: Buffer.from('\uFEFF' + [report.headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n') };

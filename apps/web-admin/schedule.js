@@ -16,8 +16,11 @@ export function classTable(classes, editDate, showDate = false) {
     const editable = !privateLesson && editDate && Date.parse(row.startsAt) > Date.now();
     const cell = editable ? html`${label} ${link('编辑班次', 'classCoaches', { date: editDate, id: row.id })}` : label;
     const names = privateLesson ? row.childName : row.attendees.map(person => html`<span>${person.childName}${annualBadge(person.annual)} </span>`);
-    const name = row.title + (privateLesson || row.bookable ? '' : '（已停开）');
-    const course = row.trainingPlan ? html`${name}<details><summary>训练计划</summary><div class="plan-text">${row.trainingPlan}</div></details>` : name;
+    const past = Date.parse(row.startsAt) <= Date.now();
+    const name = row.title + (row.status === 'CLOSED' ? '（已停开）' : '');
+    const course = past ? html`${name}<details><summary>详情</summary>
+      ${details([['训练计划', row.trainingPlan || '未填写'], ['已确认队员', names?.length ? names : '暂无']])}
+      ${!privateLesson ? link('再来一课', 'newClass', { date: row.date, copy: row.id }, 'wb outline') : ''}</details>` : row.trainingPlan ? html`${name}<details><summary>训练计划</summary><div class="plan-text">${row.trainingPlan}</div></details>` : name;
     return [...(showDate ? [monthDay(row.date) + ' ' + weekdays[weekday(row.date)]] : []), hours(row), html`${kindTag(row)} ${course}`, cell, row.venue,
       privateLesson ? '1 / 1' : row.bookedCount + ' / ' + row.capacity, names?.length ? names : '暂无已确认队员', ...(editDate ? [Date.parse(row.startsAt) > Date.now()
         ? html`<button type="button" class="txt" data-delete="${row.id}">删除课程</button>` : '—'] : [])];
@@ -61,7 +64,7 @@ export async function schedule(ctx) {
     const lessons = classes.filter(row => row.date === day);
     return html`<div class="${day === date ? 'current' : ''}"><a class="cal-day" href="${dayUrl(day)}" aria-label="查看${monthDay(day)}排课">
       ${lessons.length ? lessons.map(row => html`<article><time>${hours(row)}</time><strong>${row.title}</strong>
-        <small>${coach(row.coachName)} · ${kindTag(row)} · ${row.bookedCount + ' / ' + row.capacity + ' 人' + (row.bookable ? '' : ' · 已停开')}</small></article>`) : html`<span class="dash">—</span>`}</a></div>`;
+        <small>${coach(row.coachName)} · ${kindTag(row)} · ${row.bookedCount + ' / ' + row.capacity + ' 人' + (row.status === 'CLOSED' ? ' · 已停开' : '')}</small></article>`) : html`<span class="dash">—</span>`}</a></div>`;
   });
   const duration = first.slice(0, 7) === days[6].slice(0, 7) ? Number(days[6].slice(8)) + '日' : monthDay(days[6]);
   const root = ctx.show(html`${title('排课管理', buttons(link('周期模板', 'classTemplates', { date }, 'wb outline'), link('＋ 新增课程', 'newClass', { date }, 'wb')))}
@@ -117,7 +120,18 @@ function recurringFields(days, times) {
 
 export async function newClass(ctx) {
   const context = await ctx.api('/context');
-  return classEditor(ctx, context, context.coaches);
+  const copy = ctx.query.get('copy');
+  if (!copy) return classEditor(ctx, context, context.coaches);
+  const first = mondayOfWeek(ctx.query.get('date'));
+  if (!first) throw Error('请选择历史课程。');
+  const rows = await ctx.api('/schedule?view=week&date=' + first);
+  const source = rows.find(item => item.id === copy && item.type === 'GROUP' && Date.parse(item.startsAt) <= Date.now());
+  if (!source) throw Error('未找到这节历史课程。');
+  const choices = [...context.coaches];
+  assignedCoaches(source).forEach((id, index) => {
+    if (!choices.some(c => c.id === id)) choices.push({ id, name: source.coachName.split('、')[index], enabled: false });
+  });
+  return classEditor(ctx, context, choices, undefined, undefined, source);
 }
 
 export async function classCoaches(ctx) {
@@ -127,37 +141,41 @@ export async function classCoaches(ctx) {
   const [context, coaches, rows] = await Promise.all([ctx.api('/context'), ctx.api('/coaches'), ctx.api(path)]);
   const row = rows.find(item => item.id === id);
   if (!row) throw Error('未找到这项排课，请返回排课管理。');
+  if (!templateId && Date.parse(row.startsAt) <= Date.now()) {
+    ctx.navigate('schedule', { date: row.date });
+    return;
+  }
   return classEditor(ctx, context, coaches.filter(c => c.enabled || assignedCoaches(row).includes(c.id)), row, path);
 }
 
-function classEditor(ctx, context, choices, row, path) {
+function classEditor(ctx, context, choices, row, path, seed = row) {
   const selectedDate = ctx.query.get('date');
-  const date = row?.date ?? (validDate(selectedDate) && selectedDate >= context.today && selectedDate <= context.lastDate ? selectedDate : context.today);
+  const date = row?.date ?? (seed ? addDays(context.today, 1) : validDate(selectedDate) && selectedDate >= context.today && selectedDate <= context.lastDate ? selectedDate : context.today);
   const existing = row ? rowSettings(row) : null;
   const template = Boolean(row?.weekdays);
   const repeating = template || ctx.query.get('repeat') === 'weekly';
-  const initial = existing?.coachIds ?? choices.slice(0, 1).map(c => c.id);
+  const initial = seed ? assignedCoaches(seed) : choices.slice(0, 1).map(c => c.id);
   const back = template ? 'classTemplates' : 'schedule';
   const returnDate = selectedDate || context.today;
-  const heading = template ? '编辑周期模板' : row ? '编辑课程班次' : '新增课程';
+  const heading = template ? '编辑周期模板' : row ? '编辑课程班次' : seed ? '再来一课' : '新增课程';
   const action = row ? '保存修改' : '发布课程';
   const days = existing?.weekdays ?? [weekday(date)];
-  const classFields = html`${select('课型','classKind',[['LARGE','大团队训练'],['SMALL','精品小团课']],row?.classKind || 'LARGE')}
-      ${field('课程名称', 'title', row?.title, { maxLength: 50 })}
+  const classFields = html`${select('课型','classKind',[['LARGE','大团队训练'],['SMALL','精品小团课']],seed?.classKind || 'LARGE')}
+      ${field('课程名称', 'title', seed?.title, { maxLength: 50 })}
       <label class="w-field plan-field"><span>训练计划（选填）</span><textarea name="trainingPlan" rows="3" maxlength="500"
-        placeholder="填写本节训练内容，登录后可见">${row?.trainingPlan}</textarea></label>
+        placeholder="填写本节训练内容，登录后可见">${seed?.trainingPlan}</textarea></label>
       ${coachChoices(choices, initial)}
-      ${field('训练场地', 'venue', row?.venue, { maxLength: 50 })}
+      ${field('训练场地', 'venue', seed?.venue, { maxLength: 50 })}
       ${field(template ? '起始日期' : '开课日期', 'date', date, { type: 'date', min: template ? undefined : context.today, max: context.lastDate })}
-      ${field('开始时间', 'start', minuteTime(row?.startMinute ?? 840), { type: 'time' })}
-      ${field('结束时间', 'end', minuteTime(((row?.startMinute ?? 840)+(row?.duration ?? 60))%1440), { type: 'time' })}
-      ${field('本课程课时费用（小时）', 'fee', (row?.points ?? 60)/60, {type:'number', min:0.5})}
+      ${field('开始时间', 'start', minuteTime(seed?.startMinute ?? 840), { type: 'time' })}
+      ${field('结束时间', 'end', minuteTime(((seed?.startMinute ?? 840)+(seed?.duration ?? 60))%1440), { type: 'time' })}
+      ${field('本课程课时费用（小时）', 'fee', (seed?.points ?? 60)/60, {type:'number', min:0.5})}
       ${!row ? select('重复', 'repeat', [['once', '仅本次'], ['weekly', '每周重复']], repeating ? 'weekly' : 'once') : ''}
       ${!row || template ? recurringFields(days, existing?.startMinutes ?? []) : ''}
       ${row ? select('状态', 'status', template ? [['on', '已启用'], ['off', '已停用']] : [['PUBLISHED', '已发布'], ['CLOSED', '已停开']],
         template ? (row.enabled ? 'on' : 'off') : row.status) : ''}`;
   const root = ctx.show(html`${title(heading, link(template ? '返回周期模板' : '返回周课表', back, { date: returnDate }))}
-    <div class="split create">${box('课程与时段', html`<form class="form-pad form-grid" id="class-form">${classFields}${field('容量（人）', 'capacity', row?.capacity, {type:'number', min:1, max:500})}</form>`)}
+    <div class="split create">${box('课程与时段', html`<form class="form-pad form-grid" id="class-form">${classFields}${field('容量（人）', 'capacity', seed?.capacity, {type:'number', min:1, max:500})}</form>`)}
     ${box(row ? '保存前核对' : '发布前核对', html`<div id="summary"></div><div class="decision">
       ${template ? html`<p>模板变更应用到尚无预约且未单独调整的后续班次。</p>` : ''}
       ${buttons(link('取消', back, { date: returnDate }, 'wb outline'), submit(action, 'class-form'))}</div>`)}</div>`);
@@ -168,7 +186,7 @@ function classEditor(ctx, context, choices, row, path) {
   const fields = form.elements;
   root.querySelector('[type=submit]').disabled = !choices.length;
   fields.fee.step = 'any';
-  let feeEdited = row && row.points !== Math.max(30,row.duration);
+  let feeEdited = seed && seed.points !== Math.max(30,seed.duration);
   function draft() {
     const capacity = Number(fields.capacity.value);
     const data = new FormData(form);

@@ -1,14 +1,20 @@
 <view wx:if="{{authorized}}" class="page-shell">
   <text class="page-title">信息导出</text>
   <picker range="{{categories}}" range-key="label" value="{{category}}" bindchange="select" data-field="category" disabled="{{busy}}"><view class="picker"><text class="picker-label">数据类别</text><text class="picker-value">{{categories[category].label}}</text><view class="chevron"></view></view></picker>
+  <block wx:if="{{categories[category].key === 'schedule'}}">
+    <picker mode="date" value="{{from}}" data-field="from" bindchange="changeDate" disabled="{{busy}}"><view class="picker"><text>开始日期</text><text>{{from}}　›</text></view></picker>
+    <picker mode="date" start="{{from}}" value="{{to}}" data-field="to" bindchange="changeDate" disabled="{{busy}}"><view class="picker"><text>结束日期</text><text>{{to}}　›</text></view></picker>
+    <button class="button quiet" bindtap="queryRange" disabled="{{busy}}">查询排课</button>
+  </block>
   <picker range="{{formats}}" value="{{format}}" bindchange="select" data-field="format" disabled="{{busy}}"><view class="picker"><text class="picker-label">文件格式</text><text class="picker-value">{{formats[format]}}</text><view class="chevron"></view></view></picker>
-  <view class="section-actions form-actions"><button class="button" bindtap="open" loading="{{busy}}" disabled="{{busy}}">导出并打开</button></view>
+  <view class="section-actions form-actions"><button class="button" bindtap="open" loading="{{busy}}" disabled="{{busy || (categories[category].key === 'schedule' && !queried)}}">{{categories[category].key === 'schedule' ? (format ? '打开 PDF' : '导出 CSV') : '导出并打开'}}</button></view>
   <view wx:if="{{error}}" class="form-error">{{error}}</view>
   <block wx:if="{{headers.length}}">
-    <view class="section-title">CSV · 共 {{total}} 条记录</view>
+    <view wx:if="{{queried}}" class="section-title">{{preview.length ? '排课明细' : '所选日期内暂无排课'}}</view>
+    <view wx:else class="section-title">CSV · 共 {{total}} 条记录</view>
     <view wx:for="{{preview}}" wx:for-item="row" wx:key="index" class="list-row">
       <view wx:for="{{row}}" wx:for-index="col" wx:key="col">{{headers[col]}} · {{item || '—'}}</view>
     </view>
-    <view wx:if="{{total > 20}}" class="section-actions"><button size="mini" disabled="{{!offset}}" data-step="-1" bindtap="page">上一页</button><button size="mini" disabled="{{offset + 20 >= total}}" data-step="1" bindtap="page">下一页</button></view>
+    <view wx:if="{{queried ? (hasNext || offset) : total > 20}}" class="section-actions"><button size="mini" disabled="{{busy || !offset}}" data-step="-1" bindtap="page">上一页</button><button size="mini" disabled="{{busy || (queried ? !hasNext : offset + 20 >= total)}}" data-step="1" bindtap="page">下一页</button></view>
   </block>
 </view>

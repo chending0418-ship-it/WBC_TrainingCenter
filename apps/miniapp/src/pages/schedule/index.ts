@@ -2,7 +2,7 @@ import { coachIdentity, coachLabel } from '../../lib/coach-avatar';
 import { familyContext, familyPlayersPath, parentAccountId, invalidateRead, readVersion, showParentTab, wechatIdentity } from '../../lib/session';
 import type { Booking, BookingQuote, BookingSelection, Coach, Course, FamilyPlayer, FamilyReservation, Schedule } from '../../../../../packages/shared/contracts.js';
 import { api, errorMessage, RequestError } from '../../lib/client';
-import { privateTimeline, mondayOfWeek } from '../../lib/private-availability';
+import { addDays, privateTimeline, mondayOfWeek } from '../../lib/private-availability';
 import { datetime, localTimestamp, time, timeRange } from '../../lib/display';
 import {confirmAction} from '../../lib/staff';
 import { requestOnSubmit } from '../../lib/subscription-request';
@@ -118,9 +118,10 @@ Page({
       const preferred = reminder?.date || (typeof anchor === 'string' ? anchor : this.data.date) || localTimestamp(Date.now()).slice(0,10);
       const path = weekPath(preferred);
       const year = preferred.slice(0, 4);
-      const [schedule, family] = await Promise.all([api<Omit<Schedule,'coaches'>>(path), familyContext(year)]);
+      const history = addDays(mondayOfWeek(preferred), 6) < localTimestamp(Date.now()).slice(0, 10);
+      const [schedule, family] = await Promise.all([api<Omit<Schedule,'coaches'>>(path), history ? null : familyContext(year)]);
       if (request !== this.scheduleRequest) return;
-      this.approvedCount = family.players.filter(row => row.status === 'APPROVED').length;
+      this.approvedCount = family?.players.filter(row => row.status === 'APPROVED').length ?? 0;
       this.familyPath = familyPlayersPath(year);
       this.familyVersion = readVersion(this.familyPath);
       this.schedulePath = path;
@@ -133,7 +134,7 @@ Page({
         else this.coursesByDate.set(day, [course]);
       }
       this.pendingReminder = null;
-      const date = preferred >= schedule.today && preferred <= schedule.lastDate ? preferred : schedule.today;
+      const date = preferred <= schedule.lastDate ? preferred : schedule.lastDate;
       this.setData({ today: schedule.today,lastDate: schedule.lastDate,loading: false,error: '' });
       await this.selectDate(date);
       if (reminder?.selection.type === 'GROUP' && date === reminder.date && this.visible) {
@@ -147,7 +148,7 @@ Page({
 
   selectDate(date: string) {
     const now = new Date().toISOString();
-    const week = weekAgenda(date, this.data.today, this.data.lastDate, this.coursesByDate);
+    const week = weekAgenda(date, this.data.today, this.data.lastDate, this.coursesByDate, true);
     this.nextCourseStart = Infinity;
     const groups = week.groups.map(day => ({ ...day, lessons: day.lessons.map(course => {
       if (course.startsAt > now) this.nextCourseStart = Math.min(this.nextCourseStart, Date.parse(course.startsAt));
@@ -158,7 +159,8 @@ Page({
       const canBookOthers = held.length > 0 && this.approvedCount > held.length && course.startsAt > now && course.bookedCount < course.capacity;
       const booked = held.length > 0 || (course.bookedByMe && this.approvedCount === 1);
       let action = '预约';
-      if (booked) action = held.length && held.every(b => b.cancelRequestId) ? '取消待审核' : '您已预约';
+      if (course.status === 'CLOSED') action = '已停开';
+      else if (booked) action = held.length && held.every(b => b.cancelRequestId) ? '取消待审核' : '您已预约';
       else if (course.startsAt <= now) action = '已开课';
       else if (course.bookedCount >= course.capacity) action = '已满员';
       return { ...course, coachLabel: coachLabel(course.coachName), hours: timeRange(course.startsAt, course.endsAt), action,
@@ -247,7 +249,7 @@ Page({
     const sequence = ++this.quoteSequence;
     this.setData({ booking: true });
     const course=selection.type==='GROUP'?this.data.groups.flatMap(d=>d.lessons).find(c=>c.id===selection.classSessionId):null;
-    if(!course){this.setData({booking:false});return;}
+    if(!course || Date.parse(course.startsAt) <= Date.now()){this.setData({booking:false});return;}
     const year=localTimestamp(course.startsAt).slice(0,4);
     let family;
     try {

@@ -24,19 +24,19 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
         (resource === 'accounts' && readId === id && !readField));
     case 'schedule':
     case 'bookings':
-      return id !== 'quote' && (['overview', 'bookings', 'accounts', 'users', 'parents', 'classes', 'schedule'].includes(resource) ||
+      return id !== 'quote' && (['overview', 'bookings', 'accounts', 'users', 'parents', 'exports', 'classes', 'schedule'].includes(resource) ||
         (resource === 'coaches' && readField === 'slots'));
     case 'classes':
     case 'class-sessions':
     case 'class-templates':
-      return ['classes', 'schedule', 'class-templates', 'overview'].includes(resource) ||
+      return ['exports', 'classes', 'schedule', 'class-templates', 'overview'].includes(resource) ||
         (resource === 'coaches' && readField === 'slots');
     case 'coaches':
       if (id === 'order') return (resource === 'coaches' && !readId) || resource === 'context';
       if (field === 'hours' || field === 'exceptions') {
         return resource === 'coaches' && readId === id && (readField === 'hours' || readField === 'slots');
       }
-      return ['context', 'class-templates', 'classes', 'schedule', 'bookings', 'overview'].includes(resource) ||
+      return ['context', 'class-templates', 'exports', 'classes', 'schedule', 'bookings', 'overview'].includes(resource) ||
         (resource === 'accounts' && readField === 'bookings') ||
         (resource === 'coaches' && (!readId || readId === id));
     default:
