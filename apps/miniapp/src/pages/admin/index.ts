@@ -7,7 +7,7 @@ import type { ManagedLesson } from '../../../../../packages/shared/contracts.js'
 import { staffContext, staffApi } from '../../lib/staff';
 
 type Queue = { applications: { total: number }; bookings: { total: number } };
-type WeekDay = { date: string; label: string; lessons: { id: string; title: string; time: string; venue: string; kind:string }[] };
+type WeekDay = { date: string; label: string; lessons: { id: string; title: string; time: string; venue: string; started: boolean; kind:string }[] };
 
 function rangeLabel(first: string, today: string) {
   const end = addDays(first, 6);
@@ -79,7 +79,7 @@ Page({
           occupied += row.bookedCount;
         }
         const day = days.find(item => item.date === row.date);
-        day?.lessons.push({ id: row.id, title: row.title, kind:row.type === 'GROUP' && row.classKind === 'SMALL' ? '精品小团课' : '大团队训练', time: timeRange(row.startsAt, row.endsAt), venue: row.venue });
+        day?.lessons.push({ id: row.id, title: row.title, started: Date.parse(row.startsAt) <= Date.now(), kind:row.type === 'GROUP' && row.classKind === 'SMALL' ? '精品小团课' : '大团队训练', time: timeRange(row.startsAt, row.endsAt), venue: row.venue });
       }
       this.setData({ groupCount, occupied, privateCount, days: days.filter(day => day.lessons.length), queue, loading: false });
     } catch (error) {

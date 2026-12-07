@@ -9,6 +9,10 @@ function assignedCoaches(row) {
   return row.coachIds?.length ? row.coachIds : [row.coachId];
 }
 
+function showsClosed(row) {
+  return Date.parse(row.startsAt) <= Date.now() ? row.status === 'CLOSED' : !row.bookable;
+}
+
 export function classTable(classes, editDate, showDate = false) {
   return table([...(showDate ? ['日期'] : []), '时段', '课程', '教练', '训练场地', '已占 / 容量', '已确认队员', ...(editDate ? ['操作'] : [])], classes.map(row => {
     const label = coach(row.coachName);
@@ -17,7 +21,7 @@ export function classTable(classes, editDate, showDate = false) {
     const cell = editable ? html`${label} ${link('编辑班次', 'classCoaches', { date: editDate, id: row.id })}` : label;
     const names = privateLesson ? row.childName : row.attendees.map(person => html`<span>${person.childName}${annualBadge(person.annual)} </span>`);
     const past = Date.parse(row.startsAt) <= Date.now();
-    const name = row.title + (row.status === 'CLOSED' ? '（已停开）' : '');
+    const name = row.title + (!privateLesson && showsClosed(row) ? '（已停开）' : '');
     const course = past ? html`${name}<details><summary>详情</summary>
       ${details([['训练计划', row.trainingPlan || '未填写'], ['已确认队员', names?.length ? names : '暂无']])}
       ${!privateLesson ? link('再来一课', 'newClass', { date: row.date, copy: row.id }, 'wb outline') : ''}</details>` : row.trainingPlan ? html`${name}<details><summary>训练计划</summary><div class="plan-text">${row.trainingPlan}</div></details>` : name;
@@ -64,7 +68,7 @@ export async function schedule(ctx) {
     const lessons = classes.filter(row => row.date === day);
     return html`<div class="${day === date ? 'current' : ''}"><a class="cal-day" href="${dayUrl(day)}" aria-label="查看${monthDay(day)}排课">
       ${lessons.length ? lessons.map(row => html`<article><time>${hours(row)}</time><strong>${row.title}</strong>
-        <small>${coach(row.coachName)} · ${kindTag(row)} · ${row.bookedCount + ' / ' + row.capacity + ' 人' + (row.status === 'CLOSED' ? ' · 已停开' : '')}</small></article>`) : html`<span class="dash">—</span>`}</a></div>`;
+        <small>${coach(row.coachName)} · ${kindTag(row)} · ${row.bookedCount + ' / ' + row.capacity + ' 人' + (showsClosed(row) ? ' · 已停开' : '')}</small></article>`) : html`<span class="dash">—</span>`}</a></div>`;
   });
   const duration = first.slice(0, 7) === days[6].slice(0, 7) ? Number(days[6].slice(8)) + '日' : monthDay(days[6]);
   const root = ctx.show(html`${title('排课管理', buttons(link('周期模板', 'classTemplates', { date }, 'wb outline'), link('＋ 新增课程', 'newClass', { date }, 'wb')))}

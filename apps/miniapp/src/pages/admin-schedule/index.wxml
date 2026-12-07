@@ -80,15 +80,15 @@
               <view class="agenda-line"><text class="agenda-time">{{item.timeLabel}}</text><text class="kind-tag">{{hr.source(item.classKind)}}</text></view>
               <text class="agenda-name">{{item.title}}</text>
               <view class="agenda-note">{{item.venue}} · {{item.coachLabel}}</view>
-              <view wx:if="{{expandedId !== item.id}}" class="agenda-note">{{item.names ? '已确认队员 · ' + item.names : '暂无已确认队员'}}</view>
+              <view wx:if="{{item.editable || expandedId !== item.id}}" class="agenda-note">{{item.names ? '已确认队员 · ' + item.names : '暂无已确认队员'}}</view>
               <view class="agenda-bottom">
                 <text wx:if="{{item.type === 'GROUP'}}" class="agenda-facts">已占 {{item.bookedCount}}/{{item.capacity}} 位 · {{hr.h(item.points)}} 小时</text>
                 <button class="manage-toggle" data-id="{{item.id}}" bindtap="toggleDetails" aria-expanded="{{expandedId === item.id}}" disabled="{{busy}}" hover-class="press">{{expandedId === item.id ? '收起' : '详情'}}</button>
               </view>
             </block>
             <view wx:if="{{expandedId === item.id}}" class="agenda-details">
-              <view class="agenda-note training-plan">训练计划 · {{item.trainingPlan || '未填写'}}</view>
-              <view class="agenda-note">已确认队员 · {{item.names || '暂无'}}</view>
+              <view wx:if="{{!item.editable || item.trainingPlan}}" class="agenda-note training-plan">训练计划 · {{item.trainingPlan || '未填写'}}</view>
+              <view wx:if="{{!item.editable}}" class="agenda-note">已确认队员 · {{item.names || '暂无'}}</view>
               <button wx:if="{{!item.editable && item.type === 'GROUP'}}" class="button quiet" data-id="{{item.id}}" data-action="copy" bindtap="editClass" disabled="{{busy}}">再来一课</button>
               <view wx:if="{{item.type === 'GROUP'}}" class="agenda-note">余 {{item.capacity - item.bookedCount}} 位</view>
               <view wx:if="{{item.editable}}" class="section-actions item-actions">

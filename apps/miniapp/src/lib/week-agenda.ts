@@ -19,7 +19,7 @@ export function weekAgenda<T>(anchor: string, today: string, last: string, entri
   const groups = dates.filter(day => !day.outside && day.count).map(day => ({ ...day, lessons: entries.get(day.date)! }));
   return {
     dates, groups, total: groups.reduce((sum, group) => sum + group.count, 0),
-    weekLabel: (allowHistory && first.slice(0, 4) !== today.slice(0, 4) ? first.slice(0, 4) + '年' : '') + dateLabel(first) + ' — ' + (first.slice(0, 7) === lastDay.slice(0, 7) ? days[6].day + '日' : dateLabel(lastDay)),
+    weekLabel: (allowHistory && first.slice(0, 4) < today.slice(0, 4) ? first.slice(0, 4) + '年' : '') + dateLabel(first) + ' — ' + (first.slice(0, 7) === lastDay.slice(0, 7) ? days[6].day + '日' : dateLabel(lastDay)),
     hasPrevious: allowHistory || first > mondayOfWeek(today), hasNext: lastDay < last
   };
 }
