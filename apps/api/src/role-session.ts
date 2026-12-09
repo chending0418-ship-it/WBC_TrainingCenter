@@ -1,3 +1,4 @@
+import { identify } from './operation-log.ts';
 import { randomUUID } from 'node:crypto';
 import type { RoleSession, SessionRole } from '../../../packages/shared/contracts.js';
 import { ApiError } from './booking.ts';
@@ -5,7 +6,7 @@ import { ApiError } from './booking.ts';
 const sessionDuration = 8 * 60 * 60 * 1000;
 
 export function roleSessions(role: SessionRole, clock: () => Date, signInMessage: string) {
-  const sessions = new Map<string, { subject: string; expiresAt: number }>();
+  const sessions = new Map<string, { subject: string; expiresAt: number; auditId: string }>();
 
   function create(subject: string): RoleSession {
     const now = clock().getTime();
@@ -13,7 +14,9 @@ export function roleSessions(role: SessionRole, clock: () => Date, signInMessage
       if (session.expiresAt <= now) sessions.delete(token);
     }
     const token = randomUUID();
-    sessions.set(token, { subject, expiresAt: now + sessionDuration });
+    const auditId = randomUUID();
+    sessions.set(token, { subject, expiresAt: now + sessionDuration, auditId });
+    identify(subject, auditId);
     return { role, token };
   }
 
@@ -24,6 +27,7 @@ export function roleSessions(role: SessionRole, clock: () => Date, signInMessage
       sessions.delete(token);
       throw new ApiError(401, 'NOT_AUTHORIZED', signInMessage);
     }
+    identify(session.subject, session.auditId);
     return { token, subject: session.subject };
   }
 
