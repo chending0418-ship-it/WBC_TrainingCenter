@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { configureOperationLog } from './operation-log.ts';
 import { migrateHours } from './training-hours.ts';
 import { migratePlayers } from './player-migration.ts';
 import { addDays, dateAt, venueDate } from './time.ts';
@@ -55,6 +56,7 @@ export function openDatabase(path: string): DatabaseSync {
         PRAGMA user_version=25;`);
     });
   }
+  configureOperationLog(db);
   return db;
 }
 

@@ -1,3 +1,4 @@
+import { asSystem } from './operation-log.ts';
 import { existsSync } from 'node:fs';
 import { openDatabase } from './database.ts';
 import { changeWechatRole } from './wechat-role-binding.ts';
@@ -18,7 +19,7 @@ function run() {
         !accountId || (command === 'bind-coach' ? !coachId : !!coachId) || extra.length) {
       throw new Error('用法：list-coaches | grant-admin <账号ID> | revoke-admin <账号ID> | bind-coach <账号ID> <教练ID> | unbind-coach <账号ID>');
     }
-    changeWechatRole(db, appId, accountId, command, coachId, new Date().toISOString());
+    asSystem('role-cli', () => changeWechatRole(db, appId, accountId, command, coachId, new Date().toISOString()));
     console.log('角色绑定已保存');
   } finally {
     db.close();

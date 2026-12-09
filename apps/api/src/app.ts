@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { hoursPage,summaries,settleDue,trainingYear } from './training-hours.ts';
+import { asSystem, auditError, registerOperationLog } from './operation-log.ts';
 import Fastify from 'fastify';
 import type { FastifyRequest } from 'fastify';
 import { ApiError, bookingService } from './booking.ts';
@@ -31,6 +32,7 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
     logger: false, bodyLimit: 4096, trustProxy: '127.0.0.1',
     rewriteUrl: request => webAdminUrl(request.url ?? '/')
   });
+  registerOperationLog(app, db, clock);
   const service = bookingService(db, clock);
   const scheduling = staffSchedule(db, clock,service.releaseForClosure);
   if (demo && wechat) throw new Error('Demo sessions and WeChat login require separate environments.');
@@ -39,7 +41,7 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
   const initialTime = clock();
   let seededDate = venueDate(initialTime);
   if (demo) seedDemo(db, initialTime);
-  scheduling.roll(initialTime);
+  asSystem('schedule', () => scheduling.roll(initialTime));
 
   app.addHook('preHandler', async request => {
     const now = clock();
@@ -47,7 +49,7 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
     const today = venueDate(now);
     if (seededDate !== today) {
       if (demo) seedDemo(db, now);
-      scheduling.roll(now);
+      asSystem('schedule', () => scheduling.roll(now));
       seededDate = today;
     }
   });
@@ -59,7 +61,7 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
     registerSubscriptions(app, db, clock, wechat.appId, subscriptions?.templates ?? {}, auth.authorize);
     if (subscriptions?.client) {
       const worker = notificationWorker(db, wechat.appId, subscriptions.templates, subscriptions.state, subscriptions.client, () => clock().getTime());
-      app.addHook('onReady', async () => { stopNotifications = startNotificationWorker(worker); });
+      app.addHook('onReady', async () => { stopNotifications = asSystem('notifications', () => startNotificationWorker(worker)); });
     }
   }
   app.addHook('onClose', async () => { await stopNotifications?.(); db.close(); });
@@ -82,11 +84,13 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
   }
 
   app.setErrorHandler((error, _request, reply) => {
-    if (error instanceof ApiError) return reply.code(error.status).send({ code: error.code, message: error.message });
+    if (error instanceof ApiError) { auditError(error.code); return reply.code(error.status).send({ code: error.code, message: error.message }); }
     if (error instanceof Error && 'statusCode' in error &&
         typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 500) {
+      auditError('VALIDATION_ERROR');
       return reply.code(error.statusCode).send({ code: 'VALIDATION_ERROR', message: '请求格式有误' });
     }
+    auditError('INTERNAL_ERROR');
     console.error(error);
     return reply.code(500).send({ code: 'INTERNAL_ERROR', message: '服务暂时不可用，请重试' });
   });

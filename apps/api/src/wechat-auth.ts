@@ -1,3 +1,4 @@
+import { identify } from './operation-log.ts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
@@ -37,6 +38,7 @@ export function wechatAuth(db: DatabaseSync, clock: () => Date, config: WechatLo
       WHERE s.token_hash = ? AND a.app_id = ? AND s.expires_at > ?
     `).get(hash(token), config.appId, clock().getTime());
     if (!stored) throw new ApiError(401, 'NOT_AUTHORIZED', '请重新使用微信登录');
+    identify(String(stored.userId));
     return stored as unknown as WechatSession;
   }
 
@@ -49,10 +51,12 @@ export function wechatAuth(db: DatabaseSync, clock: () => Date, config: WechatLo
       `).get(config.appId, openId) as Identity | undefined;
       if (!account) {
         const userId = randomUUID();
+        identify(userId);
         db.prepare('INSERT INTO users (id) VALUES (?)').run(userId);
         db.prepare('INSERT INTO wechat_accounts (user_id, app_id, open_id) VALUES (?, ?, ?)').run(userId, config.appId, openId);
         account = { userId, isParent: 1, isAdmin: 0, coachId: null };
       }
+      identify(account.userId);
       const now = clock().getTime();
       const token = randomBytes(32).toString('base64url');
       db.prepare('DELETE FROM wechat_sessions WHERE expires_at <= ?').run(now);

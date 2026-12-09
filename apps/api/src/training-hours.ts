@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { ClassKind, HourSource, HoursSummary } from '../../../packages/shared/contracts.js';
+import { asSystem } from './operation-log.ts';
 import { ApiError } from './booking.ts';
 import { audit, transaction } from './database.ts';
 import { integer, requiredText } from './input.ts';
@@ -171,16 +172,16 @@ export function settleDue(db: DatabaseSync, now: string) {
       .get(now, now)?.pending
   )
     return;
-  transaction(db, () => {
+  asSystem('settlement', () => transaction(db, () => {
     const released = db
       .prepare('UPDATE bookings SET hour_settled=1 WHERE ' + expired + ' RETURNING id,starts_at')
       .all(now);
-    for (const row of released) bookingEvent(db, String(row.id), 'RELEASE', 0, String(row.starts_at));
+    for (const row of released) bookingEvent(db, String(row.id), 'RELEASE', 0, String(row.starts_at), 'system:expire');
     const rows = db
       .prepare('UPDATE bookings SET hour_settled=1 WHERE ' + due + ' RETURNING id,points,ends_at')
       .all(now);
-    for (const row of rows) bookingEvent(db, String(row.id), 'USE', -Number(row.points), String(row.ends_at));
-  });
+    for (const row of rows) bookingEvent(db, String(row.id), 'USE', -Number(row.points), String(row.ends_at), 'system:settle');
+  }));
 }
 export function postHours(
   db: DatabaseSync,

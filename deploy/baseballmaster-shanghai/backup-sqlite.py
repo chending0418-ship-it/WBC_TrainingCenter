@@ -25,7 +25,13 @@ def backup_database(source: Path, directory: Path) -> Path:
                 raise RuntimeError("SQLite backup integrity check failed")
             if check.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise RuntimeError("SQLite backup contains foreign key violations")
-            for table in ("users", "children", "bookings", "ledger"):
+            tables = ["users", "children", "bookings", "ledger", "audit_logs"]
+            schema = check.execute("PRAGMA user_version").fetchone()[0]
+            if schema >= 23:
+                tables.extend(["players", "parent_players", "annual_passes", "hour_entries"])
+            if schema >= 26:
+                tables.extend(["operation_events", "business_changes", "change_origins", "hour_trace"])
+            for table in tables:
                 check.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
 
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")

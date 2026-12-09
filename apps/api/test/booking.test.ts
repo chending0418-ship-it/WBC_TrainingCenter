@@ -257,7 +257,7 @@ test('多个请求争抢最后一个团课名额，仅一笔可以预留', async
 test('权益不足不会留下预约，账户读取按家长与队员隔离',async context=>{
   const {app,db}=fixture(context);
   const parent=await login(app), other=await login(app,'other-parent');
-  db.prepare("DELETE FROM hour_entries WHERE player_id='parent' AND source='SMALL'").run();
+  db.prepare("INSERT INTO hour_entries(player_id,source,year,kind,delta,minutes,reason,created_at) VALUES ('parent','SMALL',0,'ADJUST',-1200,1200,'独立测试库调减',?)").run(new Date().toISOString());
   assert.equal((await book(app,parent,group,'empty')).json().code,'INSUFFICIENT_HOURS');
   assert.equal((await account(app,parent)).small.held,0);
   assert.equal((await account(app,other)).small.available,1200);

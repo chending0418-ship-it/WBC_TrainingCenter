@@ -263,7 +263,7 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
       `).run(id, user, selection.type, selection.type === 'GROUP' ? selection.classSessionId : null, coachIds[0],
         details.title, details.venue, details.startsAt, details.endsAt, details.points, details.refundPoints, requestKey, payload, createdAt, Number(pending),
         selection.type === 'GROUP' ? details.coachName : null, parentId ?? null,details.source!,details.hourYear!);
-      bookingEvent(db,id,'HOLD',0,createdAt,staffActor);
+      bookingEvent(db,id,'HOLD',0,createdAt,staffActor ?? parentId ?? null);
       if (staffActor !== undefined) {
         audit(db, staffActor, 'BOOKING_CREATED', id, createdAt);
       }
