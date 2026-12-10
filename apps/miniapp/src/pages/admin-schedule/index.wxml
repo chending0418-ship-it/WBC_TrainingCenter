@@ -82,7 +82,7 @@
               <view class="agenda-note">{{item.venue}} · {{item.coachLabel}}</view>
               <view wx:if="{{item.editable || expandedId !== item.id}}" class="agenda-note">{{item.names ? '已确认队员 · ' + item.names : '暂无已确认队员'}}</view>
               <view class="agenda-bottom">
-                <text wx:if="{{item.type === 'GROUP'}}" class="agenda-facts">已占 {{item.bookedCount}}/{{item.capacity}} 位 · {{hr.h(item.points)}} 小时</text>
+                <text wx:if="{{item.type === 'GROUP'}}" class="agenda-facts">已占 {{item.bookedCount}}/{{item.capacity}} 位 · 课时费用：{{hr.h(item.points)}} 小时</text>
                 <button class="manage-toggle" data-id="{{item.id}}" bindtap="toggleDetails" aria-expanded="{{expandedId === item.id}}" disabled="{{busy}}" hover-class="press">{{expandedId === item.id ? '收起' : '详情'}}</button>
               </view>
             </block>
@@ -107,7 +107,7 @@
       <view wx:for="{{templates}}" wx:key="id" class="lesson-card">
         <view class="card-head"><text class="card-title">{{item.title}}</text><text class="card-state">{{item.enabled ? '已启用' : '已停用'}}</text></view>
         <text class="kind-tag">{{hr.source(item.classKind)}}</text><view class="card-time">{{item.timetable}}</view>
-        <view class="muted">{{item.coachLabel}} · {{item.venue}} · {{hr.h(item.points)}} 小时</view>
+        <view class="muted">{{item.coachLabel}} · {{item.venue}} · 课时费用：{{hr.h(item.points)}} 小时</view>
         <view class="section-actions item-actions">
           <button class="button quiet" data-id="{{item.id}}" bindtap="editTemplate" disabled="{{busy}}" hover-class="press">编辑模板</button>
           <button class="button quiet" data-id="{{item.id}}" bindtap="toggleTemplate" disabled="{{busy}}" hover-class="press">{{item.enabled ? '停用模板' : '启用模板'}}</button>
