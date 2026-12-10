@@ -1,12 +1,14 @@
 import { coachIdentity, coachLabel } from '../../lib/coach-avatar';
 import { familyContext, familyPlayersPath, parentAccountId, invalidateRead, readVersion, showParentTab, wechatIdentity } from '../../lib/session';
-import type { Booking, BookingQuote, BookingSelection, Coach, Course, FamilyPlayer, FamilyReservation, Schedule } from '../../../../../packages/shared/contracts.js';
+import type { Booking, BookingQuote, BookingSelection, Coach, Course, FamilyPlayer, FamilyReservation, FamilyWeekSchedule } from '../../../../../packages/shared/contracts.js';
 import { api, errorMessage, RequestError } from '../../lib/client';
 import { addDays, privateTimeline, mondayOfWeek } from '../../lib/private-availability';
 import { datetime, localTimestamp, time, timeRange } from '../../lib/display';
 import {confirmAction} from '../../lib/staff';
 import { requestOnSubmit } from '../../lib/subscription-request';
 
+import { publicLessonDays } from '../../lib/public-lessons';
+import type { PublicLesson } from '../../lib/public-lessons';
 import { saveReminder, takeCourseReminder } from '../../lib/registration';
 import type { CourseReminder } from '../../lib/registration';
 import { adjacentWeek, goToAgendaDay, weekAgenda } from '../../lib/week-agenda';
@@ -14,7 +16,7 @@ import { adjacentWeek, goToAgendaDay, weekAgenda } from '../../lib/week-agenda';
 type VisibleCourse = Course & { hours: string; coachLabel: string; action: string; unavailable: boolean; canCancel:boolean; canBookOthers:boolean };
 type PrivateDay = { date: string; label: string; ranges: ReturnType<typeof privateTimeline> };
 
-function weekPath(date: string) { return '/api/schedule?week=' + mondayOfWeek(date); }
+function weekPath(date: string) { return '/api/schedule?week=' + mondayOfWeek(date) + '&fallback=public'; }
 
 type Confirmation = {
   playerId: string; playerName: string; selection: BookingSelection; revision: string; title: string; when: string; coach: string;
@@ -24,6 +26,8 @@ type Confirmation = {
 Page({
   data: {
     authorized: false,
+    access: '' as '' | 'PUBLIC' | 'MEMBER',
+    publicGroups: [] as ReturnType<typeof weekAgenda<PublicLesson>>['groups'],
     mode: 'GROUP' as BookingSelection['type'],
     today: '',
     lastDate: '',
@@ -52,12 +56,11 @@ Page({
   },
 
   coursesByDate: new Map<string, Course[]>(),
+  previousAccess: '' as '' | 'PUBLIC' | 'MEMBER',
   approvedCount: 0,
-  familyVersion: 0,
   familyPath: familyPlayersPath(),
   scheduleRequest: 0,
   slotsRequest: 0,
-  renderedVersion: 0,
   schedulePath: '',
   coachVersion: 0,
   preferredCoachId: '',
@@ -71,6 +74,9 @@ Page({
   onHide() {
     clearTimeout(this.boundaryTimer);
     this.visible = false;
+    this.scheduleRequest++;
+    this.coursesByDate.clear();
+    this.setData({ access: '', today: '', groups: [], publicGroups: [], loading: true });
     this.closeDetail();
     this.closeCancellation();
     this.dismissRegistration();
@@ -90,11 +96,7 @@ Page({
     if (!authorized) return;
     this.syncTabOverlay();
     this.pendingReminder = takeCourseReminder() ?? this.pendingReminder;
-    if (!this.renderedVersion || this.renderedVersion !== readVersion(this.schedulePath) || this.familyVersion !== readVersion(this.familyPath) || this.pendingReminder) {
-      void this.refresh();
-    } else {
-      void this.selectDate(this.data.date);
-    }
+    void this.refresh();
   },
 
   async onPullDownRefresh() {
@@ -119,13 +121,42 @@ Page({
       const path = weekPath(preferred);
       const year = preferred.slice(0, 4);
       const history = addDays(mondayOfWeek(preferred), 6) < localTimestamp(Date.now()).slice(0, 10);
-      const [schedule, family] = await Promise.all([api<Omit<Schedule,'coaches'>>(path), history ? null : familyContext(year)]);
+      // Re-check membership on entry, week changes and refresh, even with the same login.
+      if (readVersion(path)) invalidateRead(path);
+      const schedule = await api<FamilyWeekSchedule>(path);
+      if (request !== this.scheduleRequest) return;
+      clearTimeout(this.boundaryTimer);
+      this.schedulePath = path;
+      if (schedule.access !== this.previousAccess) {
+        invalidateRead(familyPlayersPath(year));
+        invalidateRead(familyPlayersPath());
+        this.previousAccess = schedule.access;
+      }
+      if (schedule.access === 'PUBLIC') {
+        this.coursesByDate.clear();
+        this.approvedCount = 0;
+        this.pendingReminder = null;
+        this.closeDetail();
+        this.closeCancellation();
+        this.dismissQuote();
+        this.dismissRegistration();
+        const render = () => {
+          const { lessons, nextCourseStart } = publicLessonDays(schedule.courses);
+          const { groups, ...agenda } = weekAgenda(schedule.today, schedule.today, schedule.lastDate, lessons);
+          this.setData({ ...agenda, access: 'PUBLIC', today: schedule.today, lastDate: schedule.lastDate,
+            date: schedule.today, publicGroups: groups, groups: [], loading: false, error: '' });
+          if (Number.isFinite(nextCourseStart)) this.boundaryTimer = setTimeout(() => {
+            if (this.visible && request === this.scheduleRequest) render();
+          }, Math.max(1,nextCourseStart-Date.now()));
+        };
+        render();
+        return;
+      }
+      if (schedule.access !== 'MEMBER') throw new Error('Unknown schedule access');
+      const family = history ? null : await familyContext(year);
       if (request !== this.scheduleRequest) return;
       this.approvedCount = family?.players.filter(row => row.status === 'APPROVED').length ?? 0;
       this.familyPath = familyPlayersPath(year);
-      this.familyVersion = readVersion(this.familyPath);
-      this.schedulePath = path;
-      this.renderedVersion = readVersion(path);
       this.coursesByDate = new Map();
       for (const course of schedule.courses) {
         const day = localTimestamp(course.startsAt).slice(0, 10);
@@ -135,14 +166,22 @@ Page({
       }
       this.pendingReminder = null;
       const date = preferred <= schedule.lastDate ? preferred : schedule.lastDate;
-      this.setData({ today: schedule.today,lastDate: schedule.lastDate,loading: false,error: '' });
+      this.setData({ access: 'MEMBER', publicGroups: [], today: schedule.today,lastDate: schedule.lastDate,loading: false,error: '' });
       await this.selectDate(date);
       if (reminder?.selection.type === 'GROUP' && date === reminder.date && this.visible) {
         const id = reminder.selection.classSessionId;
         if (schedule.courses.some(course => course.id === id)) wx.nextTick(() => wx.pageScrollTo({ selector: '#agenda-' + date, duration: 200 }));
       }
     } catch (error) {
-      if (request === this.scheduleRequest) this.setData({ error: errorMessage(error), loading: false });
+      if (request === this.scheduleRequest) {
+        clearTimeout(this.boundaryTimer);
+        this.coursesByDate.clear();
+        this.closeDetail();
+        this.closeCancellation();
+        this.dismissRegistration();
+        this.dismissQuote();
+        this.setData({ access: '', today: '', groups: [], publicGroups: [], error: errorMessage(error), loading: false });
+      }
     }
   },
 
@@ -175,9 +214,17 @@ Page({
 
   },
 
+  openCourse(event: WechatMiniprogram.TouchEvent) {
+    const course = this.data.publicGroups.flatMap(day => day.lessons).find(row => row.id === event.currentTarget.dataset.id);
+    if (!course || this.data.access !== 'PUBLIC') return;
+    this.setData({ detail: { heading: '公开课程', title: course.title, body:
+      course.hours + ' · ' + course.venue + ' · ' + course.coachLabel } });
+    this.syncTabOverlay();
+  },
+
   changeWeek(event: WechatMiniprogram.TouchEvent) {
     const { date, today, lastDate, booking } = this.data;
-    if (booking || !date) return;
+    if (this.data.access !== 'MEMBER' || booking || !date) return;
     const next = adjacentWeek(date, Number(event.currentTarget.dataset.step), today, lastDate);
     if (next) {
       void this.refresh(next);

@@ -161,12 +161,12 @@ function parentReadAffected(write: string, read: string, data?: object, changedD
   if (write === '/api/me/contact' || write === '/api/me/contact-profile') return ['/api/me/contact','/api/me/contact-profile','/api/me/registration'].includes(read);
   if (write.startsWith('/api/me/announcements/')) return read.startsWith('/api/me/announcements');
   if (write.startsWith('/api/me/bookings/') && write.endsWith('/cancellation')) return read.startsWith('/api/me/bookings') ||
-    (read.startsWith('/api/schedule') && (!changedDate || read === '/api/schedule?week='+mondayOfWeek(changedDate)));
+    (read.startsWith('/api/schedule') && (!changedDate || read.split('&')[0] === '/api/schedule?week='+mondayOfWeek(changedDate)));
   if (write === '/api/bookings' || write.startsWith('/api/me/bookings/')) {
     const [resource, query] = read.split('?');
     if (['/api/me/bookings','/api/me/account','/api/me/wallets','/api/me/players'].includes(resource)) return true;
     if (data && 'type' in data && data.type === 'GROUP') {
-      return resource === '/api/schedule' && (!changedDate || !query?.startsWith('week=') || query === 'week=' + mondayOfWeek(changedDate));
+      return resource === '/api/schedule' && (!changedDate || !query?.startsWith('week=') || query.split('&')[0] === 'week=' + mondayOfWeek(changedDate));
     }
     if (data && 'coachId' in data) {
       if (resource !== '/api/coaches/' + data.coachId + '/slots') return false;

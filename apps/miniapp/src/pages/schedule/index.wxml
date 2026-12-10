@@ -3,7 +3,7 @@
 <import src="../../calendar/groups.wxml" />
 <page-meta page-style="{{cancelPrompt || playerPrompt || detail || confirmation || registrationPrompt ? 'overflow: hidden' : ''}}" />
 <view wx:if="{{authorized}}" class="page-shell parent-tab-page calendar-page">
-  <announcement-peek id="clubNotice" />
+  <announcement-peek wx:if="{{access === 'MEMBER'}}" id="clubNotice" />
 
   <view wx:if="{{loading}}" class="message">正在加载排课…</view>
   <view wx:elif="{{error}}" class="message">
@@ -17,12 +17,22 @@
       <navigator class="calendar-tab" url="/pages/public-private/index">教练介绍</navigator>
     </view>
 
-    <template is="week" data="{{weekLabel, hasPrevious, hasNext, dates, today, showDays: mode === 'GROUP', busy: booking}}" />
-
-    <block wx:if="{{mode === 'GROUP'}}">
-      <template is="groups" data="{{groups, total, today, booking, showBooking: true}}" />
+    <block wx:if="{{access === 'PUBLIC'}}">
+      <view class="guest-note">
+        <text class="card-title">本周公开课表</text>
+        <view class="card-note">注册或关联队员并通过审核后，可查看完整课表和训练计划。</view>
+        <navigator class="guest-players" url="/pages/family/index" hover-class="press">管理队员 ›</navigator>
+      </view>
+      <template is="week" data="{{weekLabel, dates, today, showDays: true, fixedWeek: true}}" />
+      <template is="groups" data="{{groups: publicGroups, total, today, showBooking: false}}" />
     </block>
+    <block wx:elif="{{access === 'MEMBER'}}">
+      <template is="week" data="{{weekLabel, hasPrevious, hasNext, dates, today, showDays: mode === 'GROUP', busy: booking}}" />
 
+      <block wx:if="{{mode === 'GROUP'}}">
+        <template is="groups" data="{{groups, total, today, booking, showBooking: true}}" />
+      </block>
+    </block>
   </block>
   <view wx:if="{{detail}}" class="quote-overlay">
     <view class="quote-dialog" aria-role="dialog" aria-label="{{detail.heading}}">

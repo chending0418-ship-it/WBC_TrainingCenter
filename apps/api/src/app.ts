@@ -137,9 +137,19 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
   });
   app.get('/api/public/coaches',async()=>service.activeCoaches());
   app.get('/api/public/schedule', async () => service.publicSchedule());
-  app.get('/api/schedule', async request => {
-    const parent = user(request), id = selectedPlayer(db,parent,request.headers['x-player-id']), query = object(request.query);
-    return query.week ? service.weekSchedule(id,dateInput(query.week),parent) : service.schedule(id,query.view === 'week');
+  app.get('/api/schedule', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    const parent = user(request), query = object(request.query);
+    const fallback = query.fallback === 'public';
+    const verified = db.prepare(`SELECT 1 FROM parent_players l JOIN registrations r USING(player_id)
+      WHERE l.parent_id=? AND l.status='APPROVED' AND r.status='APPROVED' LIMIT 1`).get(parent);
+    if (!verified) {
+      if (fallback) return { access: 'PUBLIC', ...service.publicSchedule() };
+      throw new ApiError(403, 'VERIFIED_FAMILY_REQUIRED', '仅已审核通过的队员家长可查看详细课表。可在「我的账户」注册或关联队员，或从首页浏览本周公开课表。');
+    }
+    const id = selectedPlayer(db,parent,request.headers['x-player-id']);
+    const schedule = query.week ? service.weekSchedule(id,dateInput(query.week),parent) : service.schedule(id,query.view === 'week');
+    return fallback ? { access: 'MEMBER', ...schedule } : schedule;
   });
   app.get('/api/me/child', async request => ({ child: service.child(player(request)) }));
   app.put('/api/me/child', async request => submitRegistration(db, user(request), request.body, clock(), true, { playerId: request.headers['x-player-id'] }).child);

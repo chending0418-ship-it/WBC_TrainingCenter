@@ -53,6 +53,9 @@ export interface Schedule extends PublicSchedule {
   coaches: Coach[];
 }
 
+export type FamilyWeekSchedule = (PublicSchedule & { access: 'PUBLIC' })
+  | (Omit<Schedule, 'coaches'> & { access: 'MEMBER' });
+
 export interface PrivateSlot {
   startsAt: string;
   endsAt: string;
