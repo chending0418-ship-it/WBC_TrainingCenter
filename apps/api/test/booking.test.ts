@@ -583,3 +583,43 @@ test('管理员更正待审核或已退回的档案，旧审核页不可批准�
   assert.equal((await current()).status,'RETURNED');
   assert.equal((await current()).reason,'请补充资料');
 });
+
+test('家长详细课表以已获批关联和队员审核为准；旧版本、历史周和切换队员均执行相同规则', async context => {
+  const { app, db } = fixture(context);
+  const headers = await login(app, 'new-parent');
+  const publicWeek = (await app.inject({ url: '/api/public/schedule' })).json<PublicSchedule>();
+  const full = '/api/schedule?week=2031-01-06';
+  const current = () => app.inject({ url: full + '&fallback=public', headers });
+  async function guest() {
+    for (const url of ['/api/schedule','/api/schedule?view=week',full,'/api/schedule?week=2030-12-02']) {
+      const response = await app.inject({ url, headers });
+      assert.equal(response.statusCode,403);
+      assert.equal(response.json().code,'VERIFIED_FAMILY_REQUIRED');
+      assert.equal(response.headers['cache-control'],'private, no-store');
+    }
+    for (const week of ['2030-12-02','2030-12-31','2031-01-06']) {
+      const response = await app.inject({ url:'/api/schedule?week='+week+'&fallback=public', headers:{...headers,'x-player-id':'other-parent'} });
+      assert.equal(response.statusCode,200);
+      assert.deepEqual(response.json(), {access:'PUBLIC', ...publicWeek});
+    }
+  }
+  await guest();
+  db.prepare("INSERT INTO parent_players VALUES('new-parent','parent','LINK','PENDING','r',?)").run(now().toISOString());
+  await guest();
+  const link = db.prepare("UPDATE parent_players SET status=? WHERE parent_id='new-parent' AND player_id='parent'");
+  const registration = db.prepare("UPDATE registrations SET status=? WHERE player_id='parent'");
+  link.run('RETURNED'); await guest();
+  link.run('APPROVED');
+  registration.run('PENDING'); await guest();
+  registration.run('RETURNED'); await guest();
+  registration.run('APPROVED');
+  db.prepare("INSERT INTO parent_players VALUES('new-parent','other-parent','LINK','PENDING','r',?)").run(now().toISOString());
+  const allowed = (await current()).json();
+  assert.equal(allowed.access,'MEMBER');
+  assert.ok(allowed.courses.length && allowed.courses.every((row: { trainingPlan?: string; startsAt: string }) =>
+    row.trainingPlan !== undefined && row.startsAt >= dateAt('2031-01-06')));
+  const creator = await login(app);
+  assert.equal((await app.inject({ url:full+'&fallback=public',headers:creator })).json().access,'MEMBER');
+  link.run('REMOVED'); await guest();
+  assert.equal((await app.inject({ url:full+'&fallback=public' })).statusCode,401);
+});
