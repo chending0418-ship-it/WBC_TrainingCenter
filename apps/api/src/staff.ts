@@ -338,16 +338,19 @@ export function registerStaffRoutes(
     });
     routes.get('/parents/:id', async request => {
       const id = requiredText(object(request.params).id);
-      const [family] = searchParents(db, '', undefined, undefined, id);
+      const [family] = searchParents(db, '', undefined, undefined, { id });
       if (!family) throw new ApiError(404, 'NOT_FOUND', '找不到该队员，请返回名单重新选择');
       return {...family,hours:hoursSummary(db,id,trainingYear(clock()),clock().toISOString())};
     });
     routes.get('/parents', async request => {
-      const { q: query, status, profile } = object(request.query);
+      const { q: query, status, profile, sort, page: rawPage } = object(request.query);
+      const page = rawPage === undefined ? undefined : integer(Number(rawPage), 1, 1_000_000);
       const now=clock().toISOString();
-      const rows=searchParents(db,query ? requiredText(query,50):'',status,profile);
+      const matches = searchParents(db, query ? requiredText(query,50) : '', status, profile, { sort, page });
+      const rows = matches.slice(0, 50);
       const accounts=summaries(db,rows.map(p=>p.id),trainingYear(now),now);
-      return rows.map(p=>({...p,hours:accounts.get(p.id)}));
+      const items = rows.map(p=>({...p,hours:accounts.get(p.id)}));
+      return page ? { rows: items, hasNext: matches.length > rows.length } : items;
     });
     routes.get('/accounts/:id', async request => {
       const userId = requiredText(object(request.params).id);

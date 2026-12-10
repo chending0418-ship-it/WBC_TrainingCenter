@@ -1,6 +1,6 @@
 import { bindGuardianPicker, guardianLabel, guardianPicker } from './player-links.js';
 import { annualBadge, accountUrl, bookingLabels, box, buttons, confirmAction, datetime, details, field, filter, gender,
-  html, link, maskedPhone, phoneTail, regLabels, select, stamp, submit, table, title } from './ui.js';
+  html, href, link, maskedPhone, phoneTail, regLabels, select, stamp, submit, table, title } from './ui.js';
 
 const directoryChoices = [['submitted', '已提交队员资料'], ['missing', '仅登录、未提交资料'],
   ...Object.entries(regLabels).filter(([key]) => key !== 'UNREGISTERED')];
@@ -28,6 +28,9 @@ export async function people(ctx) {
   if (!root) return;
   const form = root.querySelector('form');
   const result = root.querySelector('#family-list');
+  let sort = ['jersey-asc','jersey-desc'].includes(ctx.query.get('sort')) ? ctx.query.get('sort') : '';
+  let page = Number(ctx.query.get('page')) || 1;
+  if (!Number.isInteger(page) || page < 1 || page > 1_000_000) page = 1;
   let revision = 0;
   let timer;
   async function search() {
@@ -39,21 +42,55 @@ export async function people(ctx) {
       query.delete('status');
       query.set('profile', selected);
     }
-    const rows = await ctx.api('/parents?' + query.toString());
+    query.set('page', String(page));
+    if (!missing && sort) query.set('sort', sort);
+    let data;
+    try { data = await ctx.api('/parents?' + query.toString()); }
+    catch (error) { if (ctx.active() && request === revision) throw error; return; }
+    const { rows, hasNext } = data;
     if (!ctx.active() || request !== revision) return;
+    const params = { filter: selected, q: form.q.value.trim(), sort: missing ? '' : sort, page: page > 1 ? page : '' };
+    history.replaceState(null, '', href('people', { ...params, ...(choosing ? { choose: 'finance', mode } : {}) }));
     const contents = rows.map(family => [
-      html`<b>${missing ? '未提交队员资料' : nameOf(family)}${annualBadge(family.hours?.annual)}${family.jerseyNumber ? ' · #' + family.jerseyNumber : ''}</b>`, family.child ? (family.child.birthMonth || '—') + ' · ' + gender(family.child.gender) : '—',
+      html`<b>${missing ? '未提交队员资料' : nameOf(family)}${annualBadge(family.hours?.annual)}</b>`, ...(missing ? [] : [family.jerseyNumber || '—']), family.child ? (family.child.birthMonth || '—') + ' · ' + gender(family.child.gender) : '—',
       phoneTail(family.contact), stamp(stateOf(family)), family.hours.annual?'全年畅用':h(family.hours.large.available)+' 小时', h(family.hours.small.available)+' 小时',
       choosing ? link('选择队员', 'finance', { id: family.id, mode }) : family.child ? html`<div class="coach-row-actions">
-        ${link('编辑资料', 'person', { id: family.id, filter: selected, q: form.q.value.trim() })}
+        ${link('编辑资料', 'person', { id: family.id, ...params })}
         ${link('调整课时', 'finance', { id: family.id, mode: 'adjust' })}</div>` : '—'
     ]);
-    const count = rows.length === 50 ? '显示前 50 名，请搜索缩小范围' : '共 ' + rows.length + (missing ? ' 个账户' : ' 名');
-    result.innerHTML = box(missing ? '未提交资料的账户' : '队员名单',
-      table([missing ? '账户' : '队员', '出生年月 · 性别', '联系人 · 尾号', '注册状态', '大团队训练可约', '精品小团课可约', ''], contents, missing ? '未找到符合条件的账户' : '未找到符合条件的队员'),
-      html`<span class="secondary">${count}</span>`).value;
+    const count = page === 1 && !hasNext ? '共 ' + rows.length + (missing ? ' 个账户' : ' 名')
+      : '第 ' + page + ' 页 · 本页 ' + rows.length + (missing ? ' 个账户' : ' 名');
+    const asc = sort === 'jersey-asc';
+    const jerseyHeader = html`<button type="button" class="jersey-sort" data-sort
+      title="${asc ? '按背号从大到小排序' : '按背号从小到大排序'}">背号 <span aria-hidden="true">${asc ? '↑' : sort ? '↓' : '↕'}</span></button>`;
+    const focus = result.contains(document.activeElement) && document.activeElement.closest('button')?.dataset;
+    result.innerHTML = box(missing ? '未提交资料的账户' : '队员名单', html`
+      ${table([missing ? '账户' : '队员', ...(missing ? [] : [jerseyHeader]), '出生年月 · 性别', '联系人 · 尾号', '注册状态', '大团队训练可约', '精品小团课可约', ''], contents, missing ? '未找到符合条件的账户' : '未找到符合条件的队员')}
+      ${page > 1 || hasNext ? html`<nav class="directory-pages" aria-label="名单翻页">
+        <button type="button" class="wb outline" data-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>上一页</button>
+        <button type="button" class="wb outline" data-page="${page + 1}" ${hasNext ? '' : 'disabled'}>下一页</button>
+      </nav>` : ''}`, html`<span class="secondary">${count}</span>`).value;
+    const header = result.querySelector('[data-sort]');
+    header?.closest('th').setAttribute('aria-sort', asc ? 'ascending' : sort ? 'descending' : 'none');
+    if (focus && 'sort' in focus) header?.focus();
+    if (focus && 'page' in focus) result.querySelector('.directory-pages button:not(:disabled)')?.focus();
   }
+  function run() {
+    clearTimeout(timer);
+    search().catch(e => ctx.notice(e.message));
+  }
+  result.onclick = event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.hasAttribute('data-sort')) {
+      sort = sort === 'jersey-asc' ? 'jersey-desc' : 'jersey-asc';
+      page = 1;
+    } else if (button.dataset.page) page = Number(button.dataset.page);
+    else return;
+    run();
+  };
   function update() {
+    page = 1;
     ++revision;
     clearTimeout(timer);
     timer = setTimeout(() => { if (ctx.active()) search().catch(e => ctx.notice(e.message)); }, 160);
@@ -79,7 +116,7 @@ export async function person(ctx) {
     ctx.api('/player-links?status=APPROVED&playerId=' + encodeURIComponent(id))]);
   const profile = details([
     ['联系人', family.contact ? family.contact.name + ' · ' + maskedPhone(family.contact.phone) : '—'], ['注册状态', stamp(stateOf(family))]]);
-  const root = ctx.show(html`${title(nameOf(family) + ' · 编辑资料', link('返回队员名单', 'people', { filter: ctx.query.get('filter'), q: ctx.query.get('q') }))}
+  const root = ctx.show(html`${title(nameOf(family) + ' · 编辑资料', link('返回队员名单', 'people', { filter: ctx.query.get('filter'), q: ctx.query.get('q'), sort: ctx.query.get('sort'), page: ctx.query.get('page') }))}
     <div class="split equal">${box('队员资料', html`${profile}${family.child ? html`<form id="profile" class="form-pad">
       ${field('队员姓名','childName',family.child.name,{maxLength:40})}
       ${field('出生年月','birthMonth',family.child.birthMonth || '',{type:'month',required:!!family.child.birthMonth,min:'1900-01',max:new Date(Date.now()+28800000).toISOString().slice(0,7)})}
