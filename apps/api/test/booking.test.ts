@@ -528,3 +528,58 @@ test('排课区间的查询与导出共用含首尾日期的范围，预览分�
   }
   assert.equal((await app.inject({ url: url + 'preview' })).statusCode, 401);
 });
+
+test('两个管理端共用队员资料，保留原审核状态，冲突时不覆盖姓名或背号', async context => {
+  const {app,db} = fixture(context);
+  const parent = await login(app);
+  const mini = await adminSession(app);
+  const session = await app.inject({method:'POST',url:'/wbctraining/admin/api/session',payload:{password:process.env.WBC_ADMIN_PASSWORD || 'wbc-demo-2026'}});
+  const web = {authorization:'Bearer '+session.json().token};
+  const miniPath='/api/admin/parents/parent/profile';
+  const webPath='/wbctraining/admin/api/parents/parent/profile';
+  const original = {name:'陈同学',birthMonth:'2016-08',gender:'MALE',jerseyNumber:null};
+  const child = {name:'资料测试甲',birthMonth:'2017-01',gender:'FEMALE',jerseyNumber:'007'};
+  const payload = {previous:original,child};
+  const snapshots = () => ['players','bookings','parent_players','hour_entries','ledger'].map(table=>db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all());
+  const before=snapshots();
+  const read = async () => (await app.inject({url:'/api/me/registration',headers:parent})).json().registration;
+  const prior = await read();
+  for (const headers of [{},parent])
+    assert.equal((await app.inject({method:'PUT',url:miniPath,headers,payload})).statusCode,401);
+  for (const bad of [{name:' '},{birthMonth:'2099-12'},{birthMonth:'2017-13'},{gender:'X'},{jerseyNumber:'00000'}])
+    assert.equal((await app.inject({method:'PUT',url:miniPath,headers:mini,payload:{...payload,child:{...child,...bad}}})).statusCode,400);
+  assert.equal((await app.inject({method:'PUT',url:'/api/admin/parents/missing/profile',headers:mini,payload})).statusCode,404);
+  assert.deepEqual((await app.inject({method:'PUT',url:webPath,headers:web,payload})).json(),child);
+  assert.equal((await app.inject({method:'PUT',url:webPath,headers:web,payload})).statusCode,200);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM audit_logs WHERE action='PLAYER_PROFILE_UPDATED' AND actor='web-admin'").get()?.n,1);
+  const readBack = await read();
+  assert.equal(readBack.status,'APPROVED');
+  assert.equal(readBack.reviewedAt,prior.reviewedAt);
+  assert.notEqual(readBack.revision,prior.revision);
+  assert.deepEqual(readBack.child,child);
+  assert.equal((await app.inject({method:'PUT',url:'/api/me/registration',headers:parent,payload:{child:{...original,jerseyNumber:''},revision:prior.revision}})).statusCode,409);
+  assert.equal((await app.inject({method:'PUT',url:miniPath,headers:mini,payload:{...payload,child:{...child,name:'旧页面修改'}}})).json().code,'PLAYER_PROFILE_CHANGED');
+  const second={...child,name:'资料测试乙',jerseyNumber:''};
+  assert.equal((await app.inject({method:'PUT',url:miniPath,headers:mini,payload:{child:second,previous:child}})).statusCode,200);
+  const list=await app.inject({url:'/wbctraining/admin/api/parents?q='+encodeURIComponent(second.name),headers:web});
+  assert.deepEqual(list.json().map((p:{id:string;jerseyNumber:string|null})=>[p.id,p.jerseyNumber]),[['parent',null]]);
+  assert.deepEqual(snapshots(),before);
+});
+
+test('管理员更正待审核或已退回的档案，旧审核页不可批准变更后的资料',async context=>{
+  const {app}=fixture(context), parent=await login(app,'new-parent'), admin=await adminSession(app);
+  const child={name:'待审测试',birthMonth:'2018-01',gender:'MALE',jerseyNumber:''};
+  const submit=await app.inject({method:'PUT',url:'/api/me/registration',headers:parent,payload:{child}});
+  const revision=submit.json().revision;
+  const edit=(oldName:string,newName:string)=>app.inject({method:'PUT',url:'/api/admin/parents/new-parent/profile',headers:admin,
+    payload:{previous:{...child,name:oldName,jerseyNumber:null},child:{...child,name:newName}}});
+  assert.equal((await edit(child.name,'更正后')).statusCode,200);
+  const review=(decision:string,rev:string)=>app.inject({method:'POST',url:'/api/admin/registrations/new-parent/review',headers:admin,payload:{decision,revision:rev,reason:'请补充资料'}});
+  assert.equal((await review('APPROVE',revision)).statusCode,409);
+  const current=async()=>(await app.inject({url:'/api/me/registration',headers:parent})).json().registration;
+  assert.equal((await current()).status,'PENDING');
+  assert.equal((await review('RETURN',(await current()).revision)).statusCode,200);
+  assert.equal((await edit('更正后','二次更正')).statusCode,200);
+  assert.equal((await current()).status,'RETURNED');
+  assert.equal((await current()).reason,'请补充资料');
+});

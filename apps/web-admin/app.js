@@ -108,6 +108,11 @@ function invalidateAfterWrite(path, data) {
       const player = new URLSearchParams(key.split('?')[1]).get('playerId');
       affected = (name === 'player-links' && (!player || player === data?.playerId)) ||
         name === 'account-roles' || (name === 'parents' && (!readId || readId === encodeURIComponent(data?.playerId)));
+    } else if (resource === 'parents' && field === 'profile') {
+      const player = new URLSearchParams(key.split('?')[1]).get('playerId');
+      affected = (name === 'parents' && (!readId || readId === id)) || (name === 'accounts' && readId === id) ||
+        (name === 'player-links' && (!player || encodeURIComponent(player) === id)) ||
+        ['users','player-search','registrations','bookings','classes','exports','account-roles','schedule'].includes(name);
     } else if (resource === 'parents' && field === 'jersey') {
       affected = (name === 'parents' && (!readId || readId === id)) || name === 'player-search' || name === 'registrations';
     } else if(resource==='accounts' && field==='ledger'){
@@ -281,7 +286,7 @@ async function render() {
       catch (error) {
         if (active()) {
           notice(error.message);
-          if (['COACH_ORDER_CHANGED', 'SCHEDULE_CHANGED', 'REGISTRATION_CHANGED', 'ALREADY_PROCESSED', 'ALREADY_CANCELLED', 'TOO_LATE', 'ALREADY_REVERSED'].includes(error.code)) {
+          if (['PLAYER_PROFILE_CHANGED', 'COACH_ORDER_CHANGED', 'SCHEDULE_CHANGED', 'REGISTRATION_CHANGED', 'ALREADY_PROCESSED', 'ALREADY_CANCELLED', 'TOO_LATE', 'ALREADY_REVERSED'].includes(error.code)) {
             render();
           }
         }

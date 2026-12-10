@@ -77,11 +77,14 @@ export async function person(ctx) {
   if (!id) return ctx.navigate('people');
   const [family, guardians] = await Promise.all([loadFamily(ctx,id),
     ctx.api('/player-links?status=APPROVED&playerId=' + encodeURIComponent(id))]);
-  const profile = details([['出生年月 / 性别', family.child ? (family.child.birthMonth || '—') + ' · ' + gender(family.child.gender) : '—'],
+  const profile = details([
     ['联系人', family.contact ? family.contact.name + ' · ' + maskedPhone(family.contact.phone) : '—'], ['注册状态', stamp(stateOf(family))]]);
   const root = ctx.show(html`${title(nameOf(family) + ' · 编辑资料', link('返回队员名单', 'people', { filter: ctx.query.get('filter'), q: ctx.query.get('q') }))}
-    <div class="split equal">${box('队员资料', html`${profile}${family.child ? html`<form id="jersey" class="form-pad">
-      ${field('球衣号码（选填）','number', family.jerseyNumber || '', { required: false, maxLength: 4 })}${buttons(submit('保存号码'))}</form>` : ''}`)}
+    <div class="split equal">${box('队员资料', html`${profile}${family.child ? html`<form id="profile" class="form-pad">
+      ${field('队员姓名','childName',family.child.name,{maxLength:40})}
+      ${field('出生年月','birthMonth',family.child.birthMonth || '',{type:'month',required:!!family.child.birthMonth,min:'1900-01',max:new Date(Date.now()+28800000).toISOString().slice(0,7)})}
+      ${select('性别','gender',[...(!family.child.gender?[['','未填写']]:[]),['MALE','男'],['FEMALE','女']],family.child.gender || '')}
+      ${field('球衣号码（选填）','number', family.jerseyNumber || '', { required: false, maxLength: 4 })}${buttons(submit('保存队员资料'))}</form>` : ''}`)}
     ${box('关联家长', html`${guardianTable(guardians)}
       ${family.registrationStatus === 'APPROVED' ? html`<form class="form-pad" id="guardian">${guardianPicker}${buttons(submit('添加关联家长'))}</form>` :
         html`<p class="form-pad">队员审核通过后可添加关联家长。</p>`}`)}
@@ -99,16 +102,24 @@ export async function person(ctx) {
         [datetime(b.startsAt),b.title,b.coachName,h(b.points),stamp(b.cancelRequestId?'取消待审核':bookingLabels[b.status])]), '暂无预约').value;
     } catch (error) { loaded = false; if (ctx.active()) ctx.notice(error.message); }
   };
-  const jersey = root.querySelector('#jersey');
-  if (jersey) jersey.onsubmit = event => {
+  const editor = root.querySelector('#profile');
+  if (editor) editor.onsubmit = event => {
     event.preventDefault();
     ctx.perform(async () => {
-      const number = jersey.number.value.trim();
-      if (number !== (family.jerseyNumber || '')) {
-        await ctx.write('/parents/' + encodeURIComponent(id) + '/jersey', 'PUT', { number });
-        family.jerseyNumber = number;
-      }
-      ctx.notice('球衣号码已保存');
+      const previous = { ...family.child, jerseyNumber: family.jerseyNumber };
+      const child = { name: editor.childName.value.trim(), birthMonth: editor.birthMonth.value || null,
+        gender: editor.gender.value || null, jerseyNumber: editor.number.value.trim() };
+      if (!child.name) throw Error('请填写队员姓名');
+      if (!/^\d{0,4}$/.test(child.jerseyNumber)) throw Error('背号可填 1 至 4 位数字，或留空');
+      if (child.name===previous.name && child.birthMonth===previous.birthMonth && child.gender===previous.gender &&
+          child.jerseyNumber===(previous.jerseyNumber || '')) return ctx.notice('队员资料没有变化');
+      const saved = await ctx.write('/parents/' + encodeURIComponent(id) + '/profile','PUT',{ previous,child });
+      if (!ctx.active()) return;
+      family.child = { name:saved.name,birthMonth:saved.birthMonth,gender:saved.gender };
+      family.childName = editor.childName.value = saved.name;
+      family.jerseyNumber = saved.jerseyNumber;
+      root.querySelector('h1').textContent = saved.name + ' · 编辑资料';
+      ctx.notice('队员资料已保存');
     });
   };
   const grant = root.querySelector('#guardian');
