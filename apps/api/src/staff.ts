@@ -11,7 +11,7 @@ import { dateInput, expectedRevision, integer, jerseyNumberInput, ledgerWindow, 
 import { announcementDraft, announcementPage, changeAnnouncement, publishAnnouncement } from './announcements.ts';
 import { registerLinkAdmin } from './player-links.ts';
 import { searchParents } from './parent-contact.ts';
-import { registrations, reviewRegistration } from './registration.ts';
+import { registrations, reviewRegistration, saveManagedChild } from './registration.ts';
 import { roleSessions } from './role-session.ts';
 import { businessExport, schedulePreview } from './business-export.ts';
 import { accountRoles, saveRoles } from './account-roles.ts';
@@ -328,6 +328,8 @@ export function registerStaffRoutes(
       if (view === 'choices') return ledgerChoices(db, null, now, after);
       return db.prepare(pastTrainingSql + ' ORDER BY startsAt DESC, id LIMIT 25').all(now);
     });
+    routes.put('/parents/:id/profile', async request => saveManagedChild(db, requiredText(object(request.params).id),
+      request.body, actor(request), clock()));
     routes.put('/parents/:id/jersey', async (request, reply) => {
       const number = jerseyNumberInput(object(request.body).number);
       if (!db.prepare('UPDATE children SET jersey_number = ? WHERE player_id = ?').run(number, requiredText(object(request.params).id)).changes)

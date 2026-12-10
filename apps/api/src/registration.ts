@@ -56,16 +56,50 @@ export function registrations(db: DatabaseSync, view: unknown, paged = false, af
 
 }
 
-export function submitRegistration(db: DatabaseSync, user: string, input: unknown, now: Date, legacy = false, options: { playerId?: unknown; newKey?: string } = {}) {
-  const body = object(input);
-  const { name, birthMonth, gender, jerseyNumber } = legacy ? body : object(body.child);
-  const number = jerseyNumber === undefined ? undefined : jerseyNumberInput(jerseyNumber);
+function birthMonthInput(birthMonth: unknown, now: Date) {
   const month = requiredText(birthMonth, 7);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < '1900-01' || month > venueDate(now).slice(0, 7)) {
     throw new ApiError(400, 'VALIDATION_ERROR', '请选择有效的出生年月');
   }
+  return month;
+}
+
+function genderInput(gender: unknown) {
   if (gender !== 'MALE' && gender !== 'FEMALE') throw new ApiError(400, 'VALIDATION_ERROR', '请选择性别');
-  const child = { name: requiredText(name, 40), birthMonth: month, gender };
+  return gender;
+}
+
+// Compare the form's original values as well as the new draft. Older clients can still
+// change just the jersey through their existing route without a registration revision.
+export function saveManagedChild(db: DatabaseSync, id: string, input: unknown, actor: string, now: Date) {
+  const body = object(input), draft = object(body.child), previous = object(body.previous);
+  return transaction(db, () => {
+    const current = db.prepare('SELECT name,birth_month AS birthMonth,gender,jersey_number AS jerseyNumber FROM children WHERE player_id=?').get(id);
+    if (!current) throw new ApiError(404,'NOT_FOUND','未找到队员档案');
+    const next = {
+      name: requiredText(draft.name,40),
+      birthMonth: draft.birthMonth === null && current.birthMonth === null ? null : birthMonthInput(draft.birthMonth,now),
+      gender: draft.gender === null && current.gender === null ? null : genderInput(draft.gender),
+      jerseyNumber: jerseyNumberInput(draft.jerseyNumber)
+    };
+    const keys = Object.keys(next) as (keyof typeof next)[];
+    if (keys.every(key => next[key] === current[key])) return next;
+    if (!keys.every(key => previous[key] === current[key])) throw new ApiError(409,'PLAYER_PROFILE_CHANGED','队员资料已更新，请核对最新资料后再保存');
+    db.prepare('UPDATE children SET name=?,birth_month=?,gender=?,jersey_number=? WHERE player_id=?')
+      .run(next.name,next.birthMonth,next.gender,next.jerseyNumber,id);
+    const prior = db.prepare('SELECT status,revision FROM registrations WHERE player_id=?').get(id);
+    db.prepare('UPDATE registrations SET revision=? WHERE player_id=?').run(randomUUID(),id);
+    if (prior?.status === 'PENDING') notifyRegistration(db,readRegistration(db,id)!,now.toISOString(),String(prior.revision));
+    audit(db,actor,'PLAYER_PROFILE_UPDATED',id,now.toISOString());
+    return next;
+  });
+}
+
+export function submitRegistration(db: DatabaseSync, user: string, input: unknown, now: Date, legacy = false, options: { playerId?: unknown; newKey?: string } = {}) {
+  const body = object(input);
+  const { name, birthMonth, gender, jerseyNumber } = legacy ? body : object(body.child);
+  const number = jerseyNumber === undefined ? undefined : jerseyNumberInput(jerseyNumber);
+  const child = { name: requiredText(name,40), birthMonth: birthMonthInput(birthMonth,now), gender: genderInput(gender) };
   return transaction(db, () => {
     let player: string;
     if (options.newKey) {
@@ -73,7 +107,7 @@ export function submitRegistration(db: DatabaseSync, user: string, input: unknow
       if (previous) {
         const id = selectedPlayer(db,user,previous.id);
         const row = readRegistration(db,id)!;
-        if (row.child.name !== child.name || row.child.birthMonth !== month || row.child.gender !== gender ||
+        if (row.child.name !== child.name || row.child.birthMonth !== child.birthMonth || row.child.gender !== child.gender ||
             (number !== undefined && number !== (row.child.jerseyNumber ?? null)))
           throw new ApiError(409,'REQUEST_KEY_REUSED','队员申请已变更，请重新核对');
         return { ...row, contact: readContact(db,user) };
@@ -108,7 +142,7 @@ export function submitRegistration(db: DatabaseSync, user: string, input: unknow
       INSERT INTO children (player_id, name, birth_month, gender, jersey_number) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(player_id) DO UPDATE SET name=excluded.name, birth_month=excluded.birth_month, gender=excluded.gender,
         jersey_number=CASE WHEN ? THEN excluded.jersey_number ELSE children.jersey_number END
-    `).run(player, child.name, month, gender, number ?? null, Number(number !== undefined));
+    `).run(player, child.name, child.birthMonth, child.gender, number ?? null, Number(number !== undefined));
     db.prepare(`
       INSERT INTO registrations(player_id,status,submitted_at,revision,contact_name,contact_phone,submitted_by) VALUES (?,'PENDING',?,?,?,?,?)
       ON CONFLICT(player_id) DO UPDATE SET status='PENDING', submitted_at=excluded.submitted_at, revision=excluded.revision,

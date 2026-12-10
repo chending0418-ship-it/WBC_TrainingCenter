@@ -16,9 +16,16 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
       return ['player-links', 'parents', 'account-roles'].includes(resource);
     case 'account-roles':
       return resource === 'account-roles' || resource === 'guardian-search';
-    case 'parents':
+    case 'parents': {
+      if (field === 'profile') {
+        const player = /[?&]playerId=([^&]*)/.exec(readPath)?.[1];
+        return (resource === 'parents' && (!readId || readId === id)) || (resource === 'accounts' && readId === id) ||
+          (resource === 'player-links' && (!player || player === id)) ||
+          ['users','player-search','registrations','bookings','classes','exports','account-roles','schedule'].includes(resource);
+      }
       return (resource === 'parents' && (!readId || readId === id)) || resource === 'player-search' ||
         (field === 'jersey' && resource === 'registrations');
+    }
     case 'accounts':
       return field === 'ledger' && ((resource==='parents' && (!readId || readId===id)) || resource==='users' ||
         (resource === 'accounts' && readId === id && !readField));
