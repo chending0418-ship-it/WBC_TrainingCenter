@@ -13,7 +13,10 @@
   <view wx:else>
     <view wx:for="{{wallets}}" wx:key="id" class="member-card {{item.hours.annual ? 'gold' : ''}}" data-id="{{item.id}}" bindtap="openWallet" role="button" hover-class="press">
       <view class="member-head"><text class="wallet-name">{{item.title}}</text><text wx:if="{{item.jerseyNumber}}" class="jersey">#{{item.jerseyNumber}}</text><text wx:if="{{item.hours.annual}}" class="pass-label"><image class="pass-shield" src="/calendar/pass-shield.svg" /> {{item.hours.year}} 大团队训练年卡</text><text class="member-arrow">›</text></view>
-      <view class="member-buckets"><view>大团队训练<view><text class="hours-num">{{item.hours.annual ? '全年畅用' : hr.h(item.hours.large.available)}}</text>{{item.hours.annual ? '' : ' 小时可约'}}</view></view><view>精品小团课<view><text class="hours-num">{{hr.h(item.hours.small.available)}}</text> 小时可约</view></view></view>
+      <view class="member-buckets">
+        <view>大团队训练<view><text class="hours-num">{{item.hours.annual ? '全年畅用' : hr.h(item.hours.large.available)}}</text><text wx:if="{{!item.hours.annual}}" space="nbsp">{{' 课时可约'}}</text></view></view>
+        <view>精品小团课<view><text class="hours-num">{{hr.h(item.hours.small.available)}}</text><text space="nbsp">{{' 课时可约'}}</text></view></view>
+      </view>
     </view>
   </view>
   <view class="account-heading account-section"><text class="section-title" role="heading" aria-level="2">账户资料</text></view>
