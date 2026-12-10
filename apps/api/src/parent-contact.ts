@@ -44,7 +44,8 @@ export function saveParentProfile(db: DatabaseSync, id: string, input: unknown) 
   });
 }
 
-export function searchParents(db: DatabaseSync, query: string, status: unknown, profile: unknown, id?: string): ManagedParent[] {
+export function searchParents(db: DatabaseSync, query: string, status: unknown, profile: unknown,
+  { id, sort, page }: { id?: string; sort?: unknown; page?: number } = {}): ManagedParent[] {
   const filter = status === undefined || status === '' ? '' : requiredText(status, 20);
   if (filter && !['APPROVED', 'PENDING', 'RETURNED', 'UNREGISTERED'].includes(filter)) {
     throw new ApiError(400, 'VALIDATION_ERROR', '请选择有效的注册状态');
@@ -54,6 +55,11 @@ export function searchParents(db: DatabaseSync, query: string, status: unknown, 
   }
   const profileCondition = profile === 'submitted' ? 'AND c.player_id IS NOT NULL'
     : profile === 'missing' ? 'AND c.player_id IS NULL' : '';
+  if (sort !== undefined && sort !== 'jersey-asc' && sort !== 'jersey-desc')
+    throw new ApiError(400, 'VALIDATION_ERROR', '请选择有效的背号排序方式');
+  const order = sort ? `NULLIF(c.jersey_number,'') IS NULL,
+    CAST(NULLIF(c.jersey_number,'') AS INTEGER) ${sort === 'jersey-desc' ? 'DESC' : 'ASC'}, c.name, u.id`
+    : "u.id = 'parent' DESC, u.id";
   const rows = db.prepare(`
     SELECT u.id, c.name AS childName, c.jersey_number AS jerseyNumber, c.birth_month AS birthMonth, c.gender, p.name AS contactName, p.phone, r.status AS registrationStatus
     FROM (SELECT id,legacy_parent_id FROM players UNION ALL
@@ -66,8 +72,8 @@ export function searchParents(db: DatabaseSync, query: string, status: unknown, 
     LEFT JOIN registrations r ON r.player_id = u.id
     WHERE ${id ? 'u.id=? AND' : ''} (? = '' OR coalesce(r.status, 'UNREGISTERED') = ?) ${profileCondition} AND (? = '' OR instr(lower(u.id), lower(?)) > 0 OR instr(lower(c.name), lower(?)) > 0
       OR instr(lower(p.name), lower(?)) > 0 OR instr(p.phone, ?) > 0 OR c.jersey_number = ?)
-    ORDER BY u.id = 'parent' DESC, u.id LIMIT 50
-  `).all(...(id ? [id] : []), filter, filter, query, query, query, query, query, query) as unknown as
+    ORDER BY ${order} LIMIT ? OFFSET ?
+  `).all(...(id ? [id] : []), filter, filter, query, query, query, query, query, query, page ? 51 : 50, ((page ?? 1) - 1) * 50) as unknown as
     (Omit<ManagedParent, 'contact' | 'child'> & { contactName: string | null; phone: string | null;
       birthMonth: NonNullable<ManagedParent['child']>['birthMonth']; gender: NonNullable<ManagedParent['child']>['gender'] })[];
   return rows.map(({ contactName, phone, birthMonth, gender, ...account }) => ({

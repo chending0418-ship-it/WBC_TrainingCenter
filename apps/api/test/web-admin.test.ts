@@ -46,3 +46,39 @@ test('生产环境未配置 Web 密码时关闭密码登录', async context => {
   const response = await app.inject({ url: base + '/api/session', method: 'POST', payload: { password: 'wbc-demo-2026' } });
   assert.equal(response.statusCode, 503);
 });
+
+test('管理名单在筛选后的全体队员中按数字背号排序，分页稳定，未填号码始终在末尾', async context => {
+  const db = openDatabase(':memory:');
+  const app = createApp(db, undefined, { demo:false, webAdminPassword:'test-password' });
+  context.after(() => app.close());
+  const players = Array.from({length:57}, (_,i) => ({
+    id: 'player-'+String(i).padStart(2,'0'), name:'测试'+String(i).padStart(2,'0'),
+    jerseyNumber: ([null, '', '0', '00', '2', '07', '7', '10', '100', '9999'] as const)[i%10]
+  }));
+  for (const row of players) {
+    db.prepare('INSERT INTO players(id) VALUES (?)').run(row.id);
+    db.prepare('INSERT INTO children(player_id,name,jersey_number) VALUES (?,?,?)').run(row.id,row.name,row.jerseyNumber);
+  }
+  const login = await app.inject({url:base+'/api/session',method:'POST',payload:{password:'test-password'}});
+  const headers = {authorization:'Bearer '+login.json().token};
+  const get=(q:string)=>app.inject({url:base+'/api/parents?profile=submitted&'+q,headers});
+  for (const [sort, sign] of [['jersey-asc',1],['jersey-desc',-1]] as const) {
+    const expected = [...players].sort((a,b) =>
+      Number(!a.jerseyNumber)-Number(!b.jerseyNumber) || (Number(a.jerseyNumber)-Number(b.jerseyNumber))*sign || a.id.localeCompare(b.id));
+    const ids=[];
+    for (const page of [1,2]) {
+      const response = await get('sort='+sort+'&page='+page);
+      assert.equal(response.statusCode,200);
+      const result=response.json<{rows:typeof players;hasNext:boolean}>();
+      assert.equal(result.hasNext,page===1);
+      assert.equal(result.rows.length,page===1?50:7);
+      ids.push(...result.rows.map(({id,jerseyNumber})=>[id,jerseyNumber]));
+    }
+    assert.deepEqual(ids,expected.map(({id,jerseyNumber})=>[id,jerseyNumber]));
+    const searched = (await get('sort='+sort+'&page=1&q=07')).json<{rows:{id:string}[]}>();
+    assert.deepEqual(searched.rows.map(r=>r.id),expected.filter(r=>r.jerseyNumber==='07'||r.name.includes('07')).map(r=>r.id));
+  }
+  assert.equal((await get('')).json().length,50);
+  assert.equal((await get('sort=invalid&page=1')).statusCode,400);
+  assert.equal((await get('page=-1')).statusCode,400);
+});

@@ -625,3 +625,8 @@ dialog .w-field { margin-top: 16px; }
 .coach-id { display:inline-flex; align-items:center; gap:10px; }
 .coach-thumb { width:36px; height:36px; border-radius:50%; object-fit:cover; flex:none; }
 .coach-thumb.surname { display:inline-grid; place-items:center; background:#f3e7e9; color:#712438; font-weight:600; }
+
+.jersey-sort { border: 0; padding: 5px 2px; margin: -5px -2px; background: transparent; color: var(--wine); font: inherit; font-weight: 600; white-space: nowrap; }
+.jersey-sort:hover { text-decoration: underline; }
+.jersey-sort:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
+.directory-pages { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 15px; }
