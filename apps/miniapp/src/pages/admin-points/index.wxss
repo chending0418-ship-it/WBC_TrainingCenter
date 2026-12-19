@@ -10,6 +10,6 @@
 .fund-heading text+text { font-size:13px; color:#6b5b5b; font-weight:500; }
 .pass-fund { border-color:#c09b53; background:#fffaf0; }
 .used-total { margin:12px 0 3px; }.used-total text { font-size:24px; font-weight:700; }
-.fund-foot { padding-top:10px; margin-top:10px; border-top:1px solid #ded4d1; }
+.pass-fund + .fund-card { margin-top:12px; }
 .fund-card .muted { margin-top:8px; font-size:13px; }.metric-number { font-weight:650; }.preview-line+.preview-line {margin-top:12px}
 .finance-page .section-actions { margin:16px 0; }.fund-card .picker {width:100%;box-sizing:border-box}.fund-card .picker+.picker{margin-top:9px}

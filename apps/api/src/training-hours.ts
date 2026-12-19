@@ -82,26 +82,31 @@ function bucket(db: DatabaseSync, player: string, source: HourSource, year: numb
   };
 }
 // Restrict both aggregates to the requested players. A directory page and a single wallet use the same read.
-export function summaries(db: DatabaseSync, ids: string[], year: number, now: string) {
+export function summaries(db: DatabaseSync, ids: string[], year: number, now: string, withBreakdown = false) {
   const result = new Map<string, HoursSummary>();
   const empty = () => ({ remaining: 0, available: 0, held: 0, used: 0 });
   for (const id of ids) result.set(id, { year, annual: false, passUsed: 0, large: empty(), small: empty() });
   if (!ids.length) return result;
   const keys = JSON.stringify(ids);
+  // A reversal offsets the original purchase or adjustment, never a new training charge.
+  const breakdown = withBreakdown ? `,
+        sum(CASE WHEN coalesce(orig.kind,e.kind)='CREDIT' THEN e.delta ELSE 0 END) AS purchased,
+        -sum(CASE WHEN e.kind IN ('USE','CANCEL') THEN e.delta ELSE 0 END) AS charged` : '';
   const rows = db
     .prepare(
       `WITH scope(id) AS (SELECT value FROM json_each(?)),
     amounts AS (
       SELECT e.player_id,e.source,sum(e.delta) AS remaining,
         -sum(CASE WHEN e.kind IN ('USE','CANCEL') OR (e.kind='ADJUST' AND e.delta<0)
-          OR (e.kind='REVERSE' AND orig.kind='ADJUST' AND orig.delta<0) THEN e.delta ELSE 0 END) AS used
+          OR (e.kind='REVERSE' AND orig.kind='ADJUST' AND orig.delta<0) THEN e.delta ELSE 0 END) AS used${breakdown}
       FROM scope JOIN hour_entries e ON e.player_id=scope.id LEFT JOIN hour_entries orig ON orig.id=e.original
       WHERE e.source<>'PASS' OR e.year=? GROUP BY e.player_id,e.source),
     holds AS (SELECT b.player_id,b.hour_source AS source,sum(b.points) AS held FROM scope JOIN bookings b ON b.player_id=scope.id
       WHERE b.status='CONFIRMED' AND b.hour_settled=0 AND (b.hour_source<>'PASS' OR b.hour_year=?) AND (b.cancel_request_id IS NOT NULL OR b.approval_pending=0 OR b.starts_at>?)
       GROUP BY b.player_id,b.hour_source),
     sources(source) AS (VALUES ('PASS'),('LARGE'),('SMALL'))
-    SELECT scope.id,sources.source,a.remaining,a.used,h.held,ap.year AS annual FROM scope CROSS JOIN sources
+    SELECT scope.id,sources.source,a.remaining,a.used,h.held,ap.year AS annual
+      ${withBreakdown ? ',a.purchased,a.charged' : ''} FROM scope CROSS JOIN sources
     LEFT JOIN amounts a ON a.player_id=scope.id AND a.source=sources.source
     LEFT JOIN holds h ON h.player_id=scope.id AND h.source=sources.source
     LEFT JOIN annual_passes ap ON ap.player_id=scope.id AND ap.year=?`
@@ -114,14 +119,13 @@ export function summaries(db: DatabaseSync, ids: string[], year: number, now: st
       account.passUsed = Number(row.used);
       continue;
     }
-    const remaining = Number(row.remaining),
-      held = Number(row.held);
-    account[row.source === 'LARGE' ? 'large' : 'small'] = {
-      remaining,
-      held,
-      used: Number(row.used),
-      available: remaining - held
-    };
+    const remaining = Number(row.remaining), held = Number(row.held), used = Number(row.used);
+    const key = row.source === 'LARGE' ? 'large' : 'small';
+    account[key] = { remaining, held, used, available: remaining - held };
+    if (withBreakdown) {
+      const purchased = Number(row.purchased), charged = Number(row.charged);
+      account[key].breakdown = { purchased, added: remaining + used - purchased, charged, deducted: used - charged };
+    }
   }
   return result;
 }
@@ -140,7 +144,7 @@ export function hoursPage(db: DatabaseSync, player: string, year: number, now: s
     .all(player, year, before, before);
   const more = rows.length > 25;
   if (more) rows.pop();
-  return { ...hoursSummary(db, player, year, now), entries: rows, next: more ? rows.at(-1)!.id : null };
+  return { ...summaries(db, [player], year, now, true).get(player)!, entries: rows, next: more ? rows.at(-1)!.id : null };
 }
 export function bookingEvent(
   db: DatabaseSync,

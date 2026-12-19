@@ -108,11 +108,13 @@ test('申请占用小时，确认后持续占用，缺席在结束时只结算�
   const request=await book(app,parent,group,'hold'), id=request.json().id;
   assert.equal(request.statusCode,200);
   assert.equal((await book(app,parent,group,'hold')).json().id,id);
-  assert.deepEqual((await account(app,parent)).small,{remaining:1200,held:60,available:1140,used:0});
+  assert.deepEqual((await account(app,parent)).small,{remaining:1200,held:60,available:1140,used:0,
+    breakdown:{purchased:1200,added:0,charged:0,deducted:0}});
   for(let i=0;i<2;i++)assert.equal((await app.inject({method:'POST',url:'/api/admin/bookings/'+id+'/approve',headers:admin})).statusCode,204);
   assert.equal((await account(app,parent)).small.held,60);
   clock=new Date(dateAt(date,660));
-  for(let i=0;i<2;i++)assert.deepEqual((await account(app,parent)).small,{remaining:1140,held:0,available:1140,used:60});
+  for(let i=0;i<2;i++)assert.deepEqual((await account(app,parent)).small,{remaining:1140,held:0,available:1140,used:60,
+    breakdown:{purchased:1200,added:0,charged:60,deducted:0}});
   assert.equal(db.prepare("SELECT count(*) AS n FROM hour_entries WHERE booking_id=? AND kind='USE'").get(id)?.n,1);
 });
 

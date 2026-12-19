@@ -1,0 +1,7 @@
+<wxs src="./hours.wxs" module="hr" />
+<template name="hourBreakdown">
+  <block wx:if="{{detail}}">
+    <view class="card-note">购入 {{hr.h(detail.purchased)}} 小时<text wx:if="{{detail.added}}">，手动增加 {{hr.h(detail.added)}} 小时</text></view>
+    <view wx:if="{{detail.deducted}}" class="card-note">已用含课程扣费 {{hr.h(detail.charged)}} 小时、手动扣减 {{hr.h(detail.deducted)}} 小时</view>
+  </block>
+</template>

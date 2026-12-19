@@ -316,7 +316,11 @@ export interface AnnouncementPage { rows: ClubAnnouncement[]; next: number | nul
 
 export type ClassKind = 'LARGE' | 'SMALL';
 export type HourSource = ClassKind | 'PASS';
-export interface HourBucket { available:number; remaining:number; held:number; used:number }
+export interface HourBucket {
+  available:number; remaining:number; held:number; used:number;
+  /** Account details only. Minutes after reversals, across all years and ledger pages. */
+  breakdown?: { purchased:number; added:number; charged:number; deducted:number };
+}
 export interface HoursSummary { year:number; annual:boolean; passUsed:number; large:HourBucket; small:HourBucket }
 export interface HourEntry { id:number; kind:string; source:HourSource; year:number; delta:number; minutes:number; reason:string; createdAt:string;
   reversedBy:number|null; trainingTitle:string|null; trainingStart:string|null }

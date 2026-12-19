@@ -151,9 +151,11 @@ test('队员流水和预约分批读取，翻页仍返回完整余额，两个�
   for (let i = 0; i < 30; i++) insert.run();
   const first = (await app.inject({ url: '/api/me/account?limit=25',headers })).json();
   assert.equal(first.small.remaining,1230);
+  assert.deepEqual(first.small.breakdown,{purchased:1200,added:30,charged:0,deducted:0});
   assert.equal(first.entries.length,25);
   const rest = (await app.inject({ url: '/api/me/account?limit=25&before='+first.next,headers })).json();
   assert.equal(rest.small.remaining,1230);
+  assert.deepEqual(rest.small.breakdown,first.small.breakdown);
   assert.equal(rest.entries.length,7);
   assert.equal(rest.next,null);
   assert.equal(new Set([...first.entries,...rest.entries].map(entry=>entry.id)).size,32);

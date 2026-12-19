@@ -1,4 +1,5 @@
 <wxs src="../../lib/hours.wxs" module="hr" />
+<import src="../../lib/hour-breakdown.wxml" />
 <view wx:if="{{authorized}}" class="page-shell finance-page">
   <text class="page-title">{{original ? '撤销课时记录' : form ? modes[mode] : '课时管理'}}</text>
   <view class="member-line {{form ? 'boxed' : ''}}" role="button" bindtap="pickPlayer" hover-class="press" aria-label="选择办理队员">
@@ -17,9 +18,8 @@
       <view class="fund-heading"><text>{{year}} 大团队训练年卡</text><text>{{year > todayYear ? '待生效' : year < todayYear ? '已到期' : '全年畅用'}}</text></view>
       <view class="used-total">本年已用　<text>{{hr.h(summary.passUsed)}}</text> 小时</view>
       <view class="muted">{{year}} 年 1 月 1 日至 12 月 31 日</view>
-      <view class="fund-foot">另购可约课时　{{hr.h(summary.large.available)}} 小时</view>
     </view>
-    <view wx:else class="fund-card"><view class="fund-heading"><text>大团队训练课时</text><text>用完为止</text></view>
+    <view wx:if="{{!summary.annual || summary.large.remaining || summary.large.used}}" class="fund-card"><view class="fund-heading"><text>大团队训练课时包</text><text>用完为止</text></view>
       <template is="metrics" data="{{account:summary.large}}" /></view>
     <view class="finance-heading">精品小团课</view>
     <view class="fund-card"><view class="fund-heading"><text>精品小团课课时</text><text>用完为止</text></view>
@@ -48,5 +48,7 @@
       <view class="preview-line"><text>办理后</text><text>{{mode===0 ? year+' 年大团队训练全年畅用' : (mode===1 || mode===3 ? '大团队训练可约 '+hr.after(summary.large.available,amount) : '精品小团课可约 '+hr.after(summary.small.available,amount))+' 小时'}}</text></view></view>
   </block>
 </view>
-<template name="metrics"><view class="hour-metrics"><view><text>可预约</text><text class="metric-number">{{hr.h(account.available)}} 小时</text></view><view><text>预约占用</text><text class="metric-number">{{hr.h(account.held)}} 小时</text></view><view><text>已用</text><text class="metric-number">{{hr.h(account.used)}} 小时</text></view></view>
+<template name="metrics">
+<template is="hourBreakdown" data="{{detail:account.breakdown}}" />
+<view class="hour-metrics"><view><text>可预约</text><text class="metric-number">{{hr.h(account.available)}} 小时</text></view><view><text>预约占用</text><text class="metric-number">{{hr.h(account.held)}} 小时</text></view><view><text>已用</text><text class="metric-number">{{hr.h(account.used)}} 小时</text></view></view>
 <view class="muted">剩余 {{hr.h(account.remaining)}} 小时，含预约占用</view></template>

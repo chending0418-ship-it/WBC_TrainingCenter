@@ -13,7 +13,7 @@ type TemplateRow = ManagedTemplate & { timetable: string; coachLabel: string };
 type WeeklyHours = { weekday: number; label: string; windows: CoachHours['windows']; summary: string };
 
 type Editor = ReturnType<typeof classCoachEditor> & {
-  id: string; title: string; trainingPlan: string; venue: string; date: string; time: string;
+  id: string; title: string; trainingPlan: string; venue: string; date: string; time: string; extraTimes: string[];
   capacity: string; classKind:'LARGE'|'SMALL'; feeHours: string; status: ClassStatus; endTime: string; feeEdited: boolean; repeat: boolean;
   template?: ManagedTemplate;
 };
@@ -134,7 +134,7 @@ Page({
     const repeat = this.data.mode === 'templates';
     this.setData({
       editor: { id: '', title: '', trainingPlan: '', venue: '训练室 A', date: repeat || this.data.date < this.data.today ? this.data.today : this.data.date,
-        time: '17:30', capacity: '6', classKind:'LARGE', feeHours: '1', endTime:'18:30', feeEdited:false,
+        time: '17:30', extraTimes: [], capacity: '6', classKind:'LARGE', feeHours: '1', endTime:'18:30', feeEdited:false,
         status: 'PUBLISHED', ...classCoachEditor(this.data.coaches), repeat },
       days: weekdays.map((label, index) => ({ label, index, active: false })), saveError: ''
     });
@@ -145,7 +145,7 @@ Page({
     if (!row) return;
     this.setData({
       editor: { id: row.id, template: row, title: row.title, trainingPlan: row.trainingPlan, venue: row.venue, date: row.date,
-        time: row.startMinutes.map(minuteString).join('，'), capacity: String(row.capacity),
+        time: minuteString(row.startMinute), extraTimes: row.startMinutes.slice(1).map(minuteString), capacity: String(row.capacity),
         classKind:row.classKind??'LARGE', feeHours: String(row.points/60), endTime: minuteString((row.startMinute + row.duration)%1440), feeEdited:row.points !== Math.max(30,row.duration), status: 'PUBLISHED', repeat: true,
         ...classCoachEditor(this.data.coaches, row) },
       days: weekdays.map((label, index) => ({ label, index, active: row.weekdays.includes(index) })), saveError: ''
@@ -177,7 +177,7 @@ Page({
     this.setData({
       days: weekdays.map((label, index) => ({ label, index, active: false })),
       editor: { id: copy ? '' : row.id, title: row.title, trainingPlan: row.trainingPlan, venue: row.venue, date: copy ? addDays(this.data.today, 1) : row.date,
-        time: minuteString(row.startMinute), capacity: String(row.capacity),
+        time: minuteString(row.startMinute), extraTimes: [], capacity: String(row.capacity),
         classKind:row.classKind??'LARGE', feeHours: String(row.points/60), endTime: minuteString((row.startMinute + row.duration)%1440), feeEdited:row.points !== Math.max(30,row.duration), status: copy ? 'PUBLISHED' : row.status,
         ...classCoachEditor(this.data.coaches, row), repeat: false }, saveError: ''
     });
@@ -186,19 +186,36 @@ Page({
   closeEditor() {
     if (!this.data.busy) this.setData({ editor: null, saveError: '' });
   },
-  changeClassField(event: WechatMiniprogram.Input) {
+  changeClassField(event: WechatMiniprogram.Input | WechatMiniprogram.PickerChange) {
+    if (!this.data.editor || this.data.busy) return;
     const field = String(event.currentTarget.dataset.field);
-    this.setData({ ['editor.' + field]: event.detail.value, saveError: '' });
+    this.setData({ ['editor.' + field]: String(event.detail.value), saveError: '' });
     const editor = this.data.editor;
-    if (!editor) return;
     if (field === 'feeHours') this.setData({ 'editor.feeEdited': Boolean(event.detail.value) });
     if ((field === 'time' || field === 'endTime') && !editor.feeEdited) {
-      const first = editor.time.trim().split(/[、,，\s]+/)[0];
-      if (/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(first) && editor.endTime) {
-        const minutes = (parseMinutes(editor.endTime) || 1440) - parseMinutes(first);
-        if (minutes > 0) this.setData({ 'editor.feeHours': String(Math.max(30,minutes)/60) });
-      }
+      const minutes = (parseMinutes(editor.endTime) || 1440) - parseMinutes(editor.time);
+      if (minutes > 0) this.setData({ 'editor.feeHours': String(Math.max(30,minutes)/60) });
     }
+  },
+  selectExtraTime(event: WechatMiniprogram.PickerChange) {
+    const editor = this.data.editor;
+    if (!editor?.repeat || this.data.busy) return;
+    const times = editor.extraTimes.slice();
+    const index = Number(event.currentTarget.dataset.index ?? times.length);
+    if (index >= 5) return;
+    const time = String(event.detail.value);
+    if (times.some((other, i) => i !== index && other === time)) {
+      wx.showToast({ title: '同一天的开课时间不能重复', icon: 'none' });
+      return;
+    }
+    times[index] = time;
+    this.setData({ 'editor.extraTimes': times, saveError: '' });
+  },
+  removeExtraTime(event: WechatMiniprogram.TouchEvent) {
+    const editor = this.data.editor;
+    if (!editor?.repeat || this.data.busy) return;
+    const index = Number(event.currentTarget.dataset.index);
+    this.setData({ 'editor.extraTimes': editor.extraTimes.filter((_, i) => i !== index), saveError: '' });
   },
   changeClassDate(event: WechatMiniprogram.PickerChange) {
     this.setData({ 'editor.date': String(event.detail.value) });
@@ -235,13 +252,14 @@ Page({
         throw new Error('当前班次容量须为 1 至 500 人。');
       }
       const days = this.data.days.filter(day => day.active).map(day => day.index);
-      const startMinutes = editor.time.trim().split(/[、,，\s]+/).filter(Boolean).map(parseMinutes);
-      if (!editor.title.trim() || !editor.venue.trim() || !startMinutes.length ||
-          (editor.repeat ? !days.length : startMinutes.length !== 1)) {
+      const startMinutes = [editor.time, ...(editor.repeat ? editor.extraTimes : [])].map(parseMinutes);
+      if (!editor.title.trim() || !editor.venue.trim() || (editor.repeat && !days.length)) {
         throw new Error('请填写课程、训练场地、教练和有效时段。周期排课需要选择星期。');
       }
       const duration = (parseMinutes(editor.endTime) || 1440) - startMinutes[0];
       if (duration <= 0 || duration > 720) throw Error('结束时间须晚于开始时间，课程最长 12 小时');
+      if (new Set(startMinutes).size !== startMinutes.length) throw Error('同一天的开课时间不能重复');
+      if (startMinutes.some(time => time + duration > 1440)) throw Error('每个时段须在当天结束');
       const chargeMinutes = Math.round(Number(editor.feeHours) * 60);
       if (chargeMinutes < 30 || !Number.isSafeInteger(chargeMinutes) || Math.abs(Number(editor.feeHours)*60-chargeMinutes)>0.00001)
         throw Error('课时费用至少 0.5 小时，须能换算为整分钟');

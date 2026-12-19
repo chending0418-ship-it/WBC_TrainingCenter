@@ -13,7 +13,7 @@ function balances(person) {
   const a=person.hours || person;
   return html`<div class="form-pad">${table(['权益','可预约','已用','已占用','剩余'],[
     ...(a.annual?[[a.year+' 大团队训练年卡','全年畅用',h(a.passUsed)+' 小时','—','—']]:[]),
-    ...[['大团队训练',a.large],['精品小团课',a.small]].map(([label,b])=>[label,...[b.available,b.used,b.held,b.remaining].map(n=>h(n)+' 小时')])])}</div>`;
+    ...[['大团队训练课时包',a.large],['精品小团课',a.small]].map(([label,b])=>[label,...[b.available,b.used,b.held,b.remaining].map(n=>h(n)+' 小时')])])}</div>`;
 }
 
 export async function people(ctx) {
@@ -195,7 +195,10 @@ const operations = [
   ['ADJUST_LARGE', '调整大团队训练课时'], ['ADJUST_SMALL', '调整精品小团课课时']
 ];
 function hourPack(label, term, bucket) {
+  const d = bucket.breakdown;
   return html`<div class="hour-pack"><div class="pack-title"><b>${label}</b><small>${term}</small></div>
+    ${d ? html`<small class="entry-note">购入 ${h(d.purchased)} 小时${d.added ? '，手动增加 '+h(d.added)+' 小时' : ''}</small>` : ''}
+    ${d?.deducted ? html`<small class="entry-note">已用含课程扣费 ${h(d.charged)} 小时、手动扣减 ${h(d.deducted)} 小时</small>` : ''}
     <div class="pack-metrics">${[['可预约',bucket.available],['预约占用',bucket.held],['已用',bucket.used]].map(([title,n]) =>
       html`<div><small>${title}</small><b>${h(n)} <small>小时</small></b></div>`)}</div>
     <small>剩余 ${h(bucket.remaining)} 小时，含预约占用</small></div>`;
@@ -236,15 +239,15 @@ export async function finance(ctx) {
     const entries = account.entries.map(e => [datetime(e.createdAt),html`${kindLabel[e.kind]}<small class="entry-note">${e.reason}</small>`,
       sourceLabel[e.source]+' · '+(e.kind==='OPEN'?'全年畅用':(e.delta>0?'+':'')+h(e.delta||e.minutes)+' 小时'),
       ['CREDIT','OPEN','ADJUST'].includes(e.kind)&&!e.reversedBy?html`<button class="txt" data-undo="${e.id}">撤销</button>`:e.reversedBy?'已撤销':'—']);
-    const large = account.annual ? html`<div class="hour-pack pass-pack"><b>${year} 大团队训练年卡</b><div class="pack-title"><strong>${year>todayYear?'待生效':year<todayYear?'已到期':'全年畅用'}</strong>
-      <span>本年已用 ${h(account.passUsed)} 小时</span></div><small>${year} 年 1 月 1 日至 12 月 31 日</small></div>
-      <div class="hour-pack pack-title"><span>另购大团队训练可约课时</span><b>${h(account.large.available)} 小时</b></div>`
-      : hourPack('大团队训练课时','用完为止',account.large);
+    const passCard = account.annual ? html`<div class="hour-pack pass-pack"><b>${year} 大团队训练年卡</b><div class="pack-title"><strong>${year>todayYear?'待生效':year<todayYear?'已到期':'全年畅用'}</strong>
+      <span>本年已用 ${h(account.passUsed)} 小时</span></div><small>${year} 年 1 月 1 日至 12 月 31 日</small></div>` : '';
+    const large = !account.annual || account.large.remaining || account.large.used
+      ? hourPack('大团队训练课时包','用完为止',account.large) : '';
     const credits = operations.slice(0,3).map(([key,label],index) => link(html`<span><b>${label}</b>
       <small>${['选择适用年度，全年畅用','20、30、40、50 小时，用完为止','录入小时数，用完为止'][index]}</small></span><span aria-hidden="true">›</span>`,
       'finance',{...home,mode:key},'fund-link'));
     const root = ctx.show(html`${title('课时管理')}${identity}<div class="split equal hour-layout">
-      ${box('队员权益',html`<div class="fund-stack">${large}${hourPack('精品小团课课时','用完为止',account.small)}
+      ${box('队员权益',html`<div class="fund-stack">${passCard}${large}${hourPack('精品小团课课时','用完为止',account.small)}
       ${buttons(link('调整课时','finance',{...home,mode:'adjust'},'wb outline'),link('办理入账','finance',{...home,mode:'PASS'},'wb'))}</div>`,yearField)}
       <div>${box('办理入账',html`<div class="fund-stack">${credits}</div>`)}${box('最近流水',
       table(['日期','事项','权益 / 变动',''],entries,'暂无课时记录'),

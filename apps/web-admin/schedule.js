@@ -118,12 +118,18 @@ function rowSettings(row) {
   };
 }
 
+function extraTime(value) {
+  return html`<div class="extra-time">${field('同日其他开课时间', 'extraTime', value, { type: 'time' })}
+    <button type="button" class="txt" data-remove-time>移除</button></div>`;
+}
+
 function recurringFields(days, times) {
   return html`<div data-recurring><fieldset class="coach-field"><legend>每周开课日</legend>
     <div class="coach-options">${[1, 2, 3, 4, 5, 6, 0].map(day => html`<label><input type="checkbox" name="weekday" value="${day}"
       ${days.includes(day) ? 'checked' : ''}>${weekdays[day]}</label>`)}</div></fieldset>
-    ${field('同日其他开课时间（选填）', 'extraTimes', times.slice(1).map(minuteTime).join('，'),
-      { required: false, placeholder: '例如 15:30，17:00' })}</div>`;
+    <div data-times>${times.slice(1).map(t => extraTime(minuteTime(t)))}</div>
+    <button type="button" class="txt" data-add-time>＋ 添加同日时段</button>
+    <small class="entry-note">每天最多 6 个时段，训练时长和课时费用相同。</small></div>`;
 }
 
 export async function newClass(ctx) {
@@ -175,7 +181,7 @@ function classEditor(ctx, context, choices, row, path, seed = row) {
       ${coachChoices(choices, initial)}
       ${field('训练场地', 'venue', seed?.venue, { maxLength: 50 })}
       ${field(template ? '起始日期' : '开课日期', 'date', date, { type: 'date', min: template ? undefined : context.today, max: context.lastDate })}
-      ${field('开始时间', 'start', minuteTime(seed?.startMinute ?? 840), { type: 'time' })}
+      ${field('开课时间', 'start', minuteTime(seed?.startMinute ?? 840), { type: 'time' })}
       ${field('结束时间', 'end', minuteTime(((seed?.startMinute ?? 840)+(seed?.duration ?? 60))%1440), { type: 'time' })}
       ${field('本课程课时费用（小时）', 'fee', (seed?.points ?? 60)/60, {type:'number', min:0.5})}
       ${!row ? select('重复', 'repeat', [['once', '仅本次'], ['weekly', '每周重复']], repeating ? 'weekly' : 'once') : ''}
@@ -192,6 +198,21 @@ function classEditor(ctx, context, choices, row, path, seed = row) {
   const readCoaches = coachSelection(form, initial);
   const preview = root.querySelector('#summary');
   const fields = form.elements;
+  const group = form.querySelector('[data-recurring]');
+  if (group) {
+    const times = group.querySelector('[data-times]');
+    group.querySelector('[data-add-time]').onclick = () => {
+      if (times.childElementCount >= 5) return;
+      times.insertAdjacentHTML('beforeend', extraTime('').value);
+      update();
+      times.lastElementChild.querySelector('input').focus();
+    };
+    times.onclick = event => {
+      if (!event.target.matches('[data-remove-time]')) return;
+      event.target.closest('.extra-time').remove();
+      update();
+    };
+  }
   root.querySelector('[type=submit]').disabled = !choices.length;
   fields.fee.step = 'any';
   let feeEdited = seed && seed.points !== Math.max(30,seed.duration);
@@ -199,26 +220,26 @@ function classEditor(ctx, context, choices, row, path, seed = row) {
     const capacity = Number(fields.capacity.value);
     const data = new FormData(form);
     const weekly = template || data.get('repeat') === 'weekly';
-    const [hour, minute] = fields.start.value.split(':').map(Number);
-    const startMinute = hour * 60 + minute;
-    const extraTimes = weekly ? fields.extraTimes.value.trim().split(/[\s,，、]+/).filter(Boolean) : [];
-    const startMinutes = [startMinute, ...extraTimes.map(value => {
-      if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return NaN;
-      const [h, m] = value.split(':').map(Number);
-      return h * 60 + m;
-    })];
-    const [endHour,endMinute] = fields.end.value.split(':').map(Number);
-    const duration = ((endHour * 60 + endMinute) || 1440) - startMinute;
+    const startMinute = fields.start.valueAsNumber / 60000;
+    const startMinutes = [startMinute];
+    const end = fields.end.valueAsNumber / 60000;
+    const duration = (end === 0 ? 1440 : end) - startMinute;
     const coachIds = readCoaches();
     const enabled = !row || (template ? fields.status.value === 'on' : fields.status.value === 'PUBLISHED');
     const inactive = enabled && choices.some(c => c.enabled === false && coachIds.includes(c.id));
     if (inactive) form.querySelector('[name=coachIds]').setCustomValidity('请移除或更换已停用的教练。');
-    const group = form.querySelector('[data-recurring]');
     if (group) {
       group.hidden = !weekly;
-      fields.extraTimes.disabled = !weekly;
-      fields.extraTimes.setCustomValidity(startMinutes.some(t => !Number.isFinite(t) || t + duration > 1440) || startMinutes.length > 6 ?
-        '每天最多安排 6 个时段，请用 HH:MM 填写并在当天结束。' : '');
+      const extra = group.querySelectorAll('[name=extraTime]');
+      group.querySelector('[data-add-time]').hidden = extra.length >= 5;
+      for (const input of extra) {
+        input.disabled = !weekly;
+        if (!weekly) continue;
+        const time = input.valueAsNumber / 60000;
+        input.setCustomValidity(startMinutes.includes(time) ? '同一天的开课时间不能重复' :
+          time + duration > 1440 ? '每个时段须在当天结束' : '');
+        if (Number.isFinite(time)) startMinutes.push(time);
+      }
       group.querySelector('[name=weekday]').setCustomValidity(weekly && !data.has('weekday') ? '请选择每周开课日。' : '');
     }
     fields.end.setCustomValidity(duration <= 0 || duration > 720 ? '结束时间须晚于开始时间，课程最长 12 小时' : '');
@@ -243,7 +264,7 @@ function classEditor(ctx, context, choices, row, path, seed = row) {
     preview.innerHTML = details([
       ['日期', value.date ? monthDay(value.date) + ' · ' + weekdays[weekday(value.date)] : '—'],
       ...(value.weekdays.length ? [['每周', value.weekdays.map(d => weekdays[d]).join('、')]] : []),
-      ['时段', value.startMinutes.map(t => minuteTime(t) + '–' + minuteTime(t + value.duration)).join('、')],
+      ['时段', value.duration > 0 ? value.startMinutes.map(t => minuteTime(t) + '–' + minuteTime(t + value.duration)).join('、') : '—'],
       ['教练', value.coachIds.map(id => coach(choices.find(c => c.id === id).name)).join('、') || '—'],
       ...(row?.bookedCount ? [['已占名额', row.bookedCount + ' 人']] : []),
       ['课时费用',fields.fee.value+' 小时'],

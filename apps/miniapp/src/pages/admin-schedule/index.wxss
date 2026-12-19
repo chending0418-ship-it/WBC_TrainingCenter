@@ -91,6 +91,9 @@
 .selection-grid .button { width: 100%; min-width: 0; padding: 6px 0; font-size: 12px; min-height: 33px; }
 
 .repeat-row { height: 26px; }
+.extra-time { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.extra-time .button { padding: 8px; width: auto; }
+.add-time { padding: 10px 0; font-size: 14px; }
 
 .picker.coach-picker { width: 100%; margin: 6px 0; padding: 9px 12px; display: flex; font-weight: 400; line-height: 1.5; }
 .coach-picker::after { border: 0; }
