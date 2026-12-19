@@ -354,7 +354,7 @@ export function registerStaffRoutes(
     });
     routes.get('/accounts/:id', async request => {
       const userId = requiredText(object(request.params).id);
-      const identity=db.prepare(`SELECT name AS childName,jersey_number AS jerseyNumber,${passExists('children.player_id','?')} AS currentAnnual FROM children WHERE player_id=?`).get(trainingYear(clock()),userId);
+      const identity=db.prepare('SELECT name AS childName,jersey_number AS jerseyNumber FROM children WHERE player_id=?').get(userId);
       return {...identity,...hoursPage(db,userId,integer(Number(object(request.query).year??trainingYear(clock())),2000,2100),clock().toISOString(),ledgerWindow(object(request.query)).before)};
     });
     routes.get('/accounts/:id/bookings', async request => {

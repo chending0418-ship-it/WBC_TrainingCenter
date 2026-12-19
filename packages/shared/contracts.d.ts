@@ -324,4 +324,4 @@ export interface HourBucket {
 export interface HoursSummary { year:number; annual:boolean; passUsed:number; large:HourBucket; small:HourBucket }
 export interface HourEntry { id:number; kind:string; source:HourSource; year:number; delta:number; minutes:number; reason:string; createdAt:string;
   reversedBy:number|null; trainingTitle:string|null; trainingStart:string|null }
-export interface HourAccount extends HoursSummary { entries:HourEntry[]; next:number|null }
+export interface HourAccount extends HoursSummary { currentAnnual:number; entries:HourEntry[]; next:number|null }

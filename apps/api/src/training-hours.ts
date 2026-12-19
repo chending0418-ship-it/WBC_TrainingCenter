@@ -144,7 +144,11 @@ export function hoursPage(db: DatabaseSync, player: string, year: number, now: s
     .all(player, year, before, before);
   const more = rows.length > 25;
   if (more) rows.pop();
-  return { ...summaries(db, [player], year, now, true).get(player)!, entries: rows, next: more ? rows.at(-1)!.id : null };
+  const summary = summaries(db, [player], year, now, true).get(player)!;
+  // The name badge follows the current year even when viewing another year's pass.
+  const currentYear = trainingYear(now);
+  const currentAnnual = Number(year === currentYear ? summary.annual : hasPass(db, player, currentYear));
+  return { ...summary, currentAnnual, entries: rows, next: more ? rows.at(-1)!.id : null };
 }
 export function bookingEvent(
   db: DatabaseSync,

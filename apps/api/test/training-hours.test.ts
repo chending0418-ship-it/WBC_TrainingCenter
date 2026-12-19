@@ -48,11 +48,38 @@ async function fixture(t: TestContext) {
     quote,
     book,
     account,
+    staffAccount: async (year: number) => (await app.inject({
+      url: root + '/accounts/parent?year=' + year, headers: { authorization: 'Bearer ' + staff }
+    })).json(),
     setClock: (day: string, minute: number) => {
       now = new Date(dateAt(day, minute));
     }
   };
 }
+
+test('家长和管理端的姓名勾章仅表示当前有效年卡，与查询年份无关', async t => {
+  const { account, staffAccount, write } = await fixture(t);
+  for (const year of [2026, 2028]) {
+    assert.equal((await write({ kind:'OPEN', source:'PASS', year }, 'pass-' + year)).statusCode, 200);
+  }
+  for (const read of [account, staffAccount]) {
+    for (const year of [2026, 2027, 2028]) {
+      const row = await read(year);
+      assert.equal(row.annual, year !== 2027);
+      assert.equal(row.currentAnnual, 0);
+    }
+  }
+  const opened = await write({ kind:'OPEN', source:'PASS', year:2027 }, 'pass-now');
+  assert.equal(opened.statusCode, 200);
+  for (const read of [account, staffAccount]) {
+    assert.equal((await read(2027)).currentAnnual, 1);
+    const other = await read(2029);
+    assert.equal(other.annual, false);
+    assert.equal(other.currentAnnual, 1);
+  }
+  assert.equal((await write({ kind:'REVERSE', original:opened.json().id }, 'undo-pass-now')).statusCode, 200);
+  for (const read of [account, staffAccount]) assert.equal((await read(2028)).currentAnnual, 0);
+});
 
 test('未来自然年可提前开通，年卡和另购大团课共存，小班课独立', async (t) => {
   const { db, write, quote, book, account } = await fixture(t);

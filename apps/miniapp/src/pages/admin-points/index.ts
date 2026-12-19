@@ -142,7 +142,7 @@ Page({
     this.setData({ loading: true, error: '' });
     try {
       const data = await staffApi<
-        HourAccount & { childName: string; jerseyNumber: string | null; currentAnnual: number }
+        HourAccount & { childName: string; jerseyNumber: string | null }
       >(this.path() + (before ? '&before=' + before : ''));
       if (seq !== this.sequence) return;
       if (!before) this.shownVersion = readVersion('/api/admin' + this.path());
