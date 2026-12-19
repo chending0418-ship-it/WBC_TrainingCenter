@@ -20,7 +20,7 @@ function weekPath(date: string) { return '/api/schedule?week=' + mondayOfWeek(da
 
 type Confirmation = {
   playerId: string; playerName: string; selection: BookingSelection; revision: string; title: string; when: string; coach: string;
-  annual:boolean;usingPass:boolean;funding:string; refund:string; insufficient:boolean; venue: string; points: number; refundPoints: number;
+  annual:boolean; funding:string; insufficient:boolean; venue: string; points: number;
 };
 
 Page({
@@ -390,10 +390,10 @@ Page({
             this.setData({ confirmation: {
               playerId, playerName: player.name,
               selection, revision: quote.revision, title: quote.title, when: datetime(quote.startsAt) + '–' + time(quote.endsAt),
-              coach: coachLabel(quote.coachName), venue: quote.venue, annual:!!quote.annual,usingPass:quote.source==='PASS',funding: quote.source==='PASS' ? quote.hourYear+' 大团队训练年卡 · 全年畅用' :
+              coach: coachLabel(quote.coachName), venue: quote.venue, annual:!!quote.annual, funding: quote.source==='PASS' ? quote.hourYear+' 大团队训练年卡 · 全年畅用' :
                 (quote.source==='SMALL'?'精品小团课':'大团队训练课时包')+' · 可约 '+Number(((quote.availableMinutes??0)/60).toFixed(2))+' 小时',
               insufficient:quote.availableMinutes!=null && quote.availableMinutes<quote.points,
-              refund:quote.source==='PASS'?'':('审核通过后释放 '+Number((quote.refundPoints/60).toFixed(2))+' 小时。'), points: quote.points, refundPoints: quote.refundPoints
+              points: quote.points
             } });
             this.syncTabOverlay();
           }

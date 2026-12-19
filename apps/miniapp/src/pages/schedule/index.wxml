@@ -82,7 +82,8 @@
         <text>训练场地</text><text>{{confirmation.venue}}</text>
         <text>使用权益</text><text>{{confirmation.funding}}</text>
         <text>课时费用</text><text>{{hr.h(confirmation.points)}} 小时</text>
-      </view><view class="card-note">{{confirmation.usingPass ? '年卡覆盖本节课，结束后计入本年度已用。' : '预约后占用课时，课程结束后结算。缺席照常扣时。'}}取消请最晚在开课前 24 小时提交申请。{{confirmation.refund}}</view>
+      </view>
+      <view class="card-note">请遵守约课基本礼仪，取消约课需提前24h，当天临时不来训练，正常扣课时。</view>
       <view class="quote-actions">
         <button class="button quiet" bindtap="dismissQuote" disabled="{{booking}}" hover-class="press">取消</button>
         <button class="button" bindtap="submitQuote" disabled="{{booking || confirmation.insufficient}}" loading="{{booking}}" hover-class="press">{{confirmation.insufficient ? '可约课时不足' : '提交申请'}}</button>

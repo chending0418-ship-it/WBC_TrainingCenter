@@ -35,12 +35,20 @@
           <button wx:for="{{days}}" wx:key="index" class="button {{item.active ? '' : 'quiet'}}" data-index="{{item.index}}" bindtap="toggleDay" aria-pressed="{{item.active}}" disabled="{{busy}}" hover-class="press">{{item.label}}</button>
         </view>
       </view>
-      <label class="form-field">
-        <text>开课时间</text>
-        <input class="field" value="{{editor.time}}" data-field="time" bindinput="changeClassField" maxlength="50" placeholder="例如 17:30" disabled="{{busy}}" />
-        <view wx:if="{{editor.repeat}}" class="muted">同一天有多个时段时，用逗号分隔，例如 14:00，17:30。</view>
-      </label>
+      <picker mode="time" value="{{editor.time}}" data-field="time" bindchange="changeClassField" disabled="{{busy}}"><view class="picker"><text>{{editor.repeat ? '首个时段开课时间' : '开课时间'}}</text><text>{{editor.time}}　›</text></view></picker>
       <picker mode="time" value="{{editor.endTime}}" data-field="endTime" bindchange="changeClassField" disabled="{{busy}}"><view class="picker"><text>{{editor.repeat ? '首个时段结束时间' : '结束时间'}}</text><text>{{editor.endTime}}　›</text></view></picker>
+      <block wx:if="{{editor.repeat}}">
+        <view wx:for="{{editor.extraTimes}}" wx:key="*this" class="extra-time">
+          <picker mode="time" value="{{item}}" data-index="{{index}}" bindchange="selectExtraTime" disabled="{{busy}}">
+            <view class="picker"><text>时段 {{index + 2}} 开课时间</text><text>{{item}}　›</text></view>
+          </picker>
+          <button class="button quiet" data-index="{{index}}" bindtap="removeExtraTime" disabled="{{busy}}" aria-label="移除时段 {{index + 2}}">移除</button>
+        </view>
+        <picker wx:if="{{editor.extraTimes.length < 5}}" mode="time" value="{{editor.endTime}}" bindchange="selectExtraTime" disabled="{{busy}}">
+          <view class="add-time accent">＋ 添加同日时段</view>
+        </picker>
+        <view class="muted">每天最多 6 个时段，训练时长和课时费用相同。</view>
+      </block>
       <label class="form-field"><text>本课程课时费用（小时）</text><input class="field" type="digit" value="{{editor.feeHours}}" data-field="feeHours" bindinput="changeClassField" disabled="{{busy}}" /><text class="muted">默认按训练时长计费，最低 0.5 小时。</text></label>
     </view>
     <view class="lesson-card">

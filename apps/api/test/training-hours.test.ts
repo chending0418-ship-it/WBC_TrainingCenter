@@ -48,11 +48,38 @@ async function fixture(t: TestContext) {
     quote,
     book,
     account,
+    staffAccount: async (year: number) => (await app.inject({
+      url: root + '/accounts/parent?year=' + year, headers: { authorization: 'Bearer ' + staff }
+    })).json(),
     setClock: (day: string, minute: number) => {
       now = new Date(dateAt(day, minute));
     }
   };
 }
+
+test('家长和管理端的姓名勾章仅表示当前有效年卡，与查询年份无关', async t => {
+  const { account, staffAccount, write } = await fixture(t);
+  for (const year of [2026, 2028]) {
+    assert.equal((await write({ kind:'OPEN', source:'PASS', year }, 'pass-' + year)).statusCode, 200);
+  }
+  for (const read of [account, staffAccount]) {
+    for (const year of [2026, 2027, 2028]) {
+      const row = await read(year);
+      assert.equal(row.annual, year !== 2027);
+      assert.equal(row.currentAnnual, 0);
+    }
+  }
+  const opened = await write({ kind:'OPEN', source:'PASS', year:2027 }, 'pass-now');
+  assert.equal(opened.statusCode, 200);
+  for (const read of [account, staffAccount]) {
+    assert.equal((await read(2027)).currentAnnual, 1);
+    const other = await read(2029);
+    assert.equal(other.annual, false);
+    assert.equal(other.currentAnnual, 1);
+  }
+  assert.equal((await write({ kind:'REVERSE', original:opened.json().id }, 'undo-pass-now')).statusCode, 200);
+  for (const read of [account, staffAccount]) assert.equal((await read(2028)).currentAnnual, 0);
+});
 
 test('未来自然年可提前开通，年卡和另购大团课共存，小班课独立', async (t) => {
   const { db, write, quote, book, account } = await fixture(t);
@@ -71,7 +98,8 @@ test('未来自然年可提前开通，年卡和另购大团课共存，小班�
   assert.equal((await account(2027)).annual, false);
   assert.equal((await book('2028-01-01-stability', 'large-book')).statusCode, 200);
   assert.equal((await book('2028-01-01-strength', 'small-book')).statusCode, 200);
-  assert.deepEqual((await account(2028)).large, { available: 2400, remaining: 2400, held: 0, used: 0 });
+  assert.deepEqual((await account(2028)).large, { available: 2400, remaining: 2400, held: 0, used: 0,
+    breakdown: { purchased: 2400, added: 0, charged: 0, deducted: 0 } });
   assert.equal((await account(2027)).small.available, 1140);
   assert.equal((await write({ kind: 'REVERSE', original: first.json().id }, 'in-use')).json().code, 'PASS_IN_USE');
   assert.equal(db.prepare("SELECT count(*) AS n FROM annual_passes WHERE player_id='parent'").get()?.n, 1);
@@ -94,6 +122,42 @@ test('另购两种课时均可跨年结算，年卡使用计入开课年度', as
   assert.deepEqual(summary.small, { available: 1140, held: 0, remaining: 1140, used: 60 });
   assert.equal(hoursSummary(db, 'parent', 2027, end).passUsed, 0);
   assert.equal((await account(2028)).code, 'NOT_AUTHORIZED');
+});
+
+test('课时明细区分年卡、课时包、实际扣课和手动增减，撤销后按原项目冲回', async t => {
+  const { db, write, account, book, setClock } = await fixture(t);
+  const post = async (body: object, key: string) => {
+    const res = await write(body, key);
+    assert.equal(res.statusCode, 200, res.body);
+    return res.json().id;
+  };
+  for (const row of db.prepare("SELECT id FROM hour_entries WHERE player_id='parent' AND kind='CREDIT'").all()) {
+    await post({ kind: 'REVERSE', original: row.id }, 'undo-seed-' + row.id);
+  }
+  await post({ kind: 'OPEN', source: 'PASS', year: 2027 }, 'pass');
+  await post({ kind: 'ADJUST', source: 'LARGE', minutes: 120 }, 'extra');
+  await post({ kind: 'CREDIT', source: 'SMALL', minutes: 3000 }, 'purchase');
+  for (const [lesson, points, start] of [['strength',120,510], ['stability',300,630]] as const) {
+    const id = '2027-12-30-' + lesson;
+    db.prepare('UPDATE class_sessions SET points=?,starts_at=?,ends_at=? WHERE id=?')
+      .run(points, dateAt('2027-12-30', start), dateAt('2027-12-30', start + points), id);
+    assert.equal((await book(id, lesson)).statusCode, 200);
+  }
+  setClock('2027-12-30', 935);
+  assert.equal((await account(2027)).small.remaining, 2880);
+  const debit = await post({ kind:'ADJUST', source:'SMALL', minutes:-120 }, 'debit');
+  assert.equal((await account(2027)).small.remaining, 2760);
+  const credit = await post({ kind:'ADJUST', source:'SMALL', minutes:240 }, 'credit');
+  const summary = await account(2027);
+  assert.equal(summary.passUsed, 300);
+  assert.deepEqual(summary.large, { available:120, remaining:120, used:0, held:0,
+    breakdown:{ purchased:0, added:120, charged:0, deducted:0 } });
+  assert.deepEqual(summary.small, { available:3000, remaining:3000, used:240, held:0,
+    breakdown:{ purchased:3000, added:240, charged:120, deducted:120 } });
+  await post({ kind:'REVERSE', original:credit }, 'undo-credit');
+  assert.equal((await account(2028)).small.remaining, 2760);
+  await post({ kind:'REVERSE', original:debit }, 'undo-debit');
+  assert.deepEqual((await account(2028)).small.breakdown, { purchased:3000, added:0, charged:120, deducted:0 });
 });
 
 test('补录与撤销保护已占用课时，拒绝重复撤销，未使用年卡可撤销重开', async (t) => {

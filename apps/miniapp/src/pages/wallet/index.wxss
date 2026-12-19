@@ -1,3 +1,7 @@
+.wallet-title .annual-seal { width: 24px; height: 24px; vertical-align: -1px; }
+.hour-panel.active-pass { background: #916d20; border-color: #916d20; color: #fff; }
+.active-pass .accent, .active-pass .card-note { color: #fff; }
+
 .balance { padding: 16px 18px; border-radius: 12px; background: #761f32; color: #fff; }
 .balance-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; }
 .balance-number { font-size: 34px; font-weight: 700; line-height: 1.15; }
