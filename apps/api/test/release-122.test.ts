@@ -104,8 +104,10 @@ test('家长关联与队员审核仅返回微信尾号，短 ID 全部遮盖', a
   }
   bind.run('new-parent', '', 'empty-account-1708');
   const list = async (query: string) => (await app.inject({ url: '/api/admin/account-roles?' + query, headers })).json<GuardianChoice[]>();
-  assert.deepEqual((await list('profile=submitted')).map(row => row.id).sort(), ['other-parent','parent']);
-  assert.deepEqual((await list('profile=missing')).map(row => row.id), ['new-parent']);
+  // Legacy clients still send profile, but player links no longer determine which accounts they see.
+  for (const profile of ['submitted', 'missing']) {
+    assert.deepEqual((await list('profile=' + profile)).map(row => row.id).sort(), ['new-parent','other-parent','parent']);
+  }
   assert.deepEqual((await list('profile=missing&q=1708')).map(row => row.wechatIdHint), ['•••• 1708']);
   assert.ok(!JSON.stringify(await list('profile=submitted')).includes(raw));
   const scoped = await app.inject({ url: '/api/admin/player-links?status=APPROVED&playerId=parent', headers });

@@ -99,7 +99,7 @@ function invalidateAfterWrite(path, data) {
     let affected;
     if (resource === 'coaches' && id === 'order') affected = (name === 'coaches' && !readId) || name === 'context';
     else if (resource === 'coaches') affected = (name==='coaches' && (!readId || readId===id)) ||
-      ['context','exports','schedule','classes','class-templates','bookings','overview'].includes(name);
+      ['context','exports','schedule','classes','class-templates','bookings','overview','account-roles'].includes(name);
     else if (resource === 'bookings') affected = ['bookings','overview','accounts','parents','exports','classes','schedule','users'].includes(name);
     else if (['classes','schedule','class-sessions','class-templates'].includes(resource))
       affected=['exports','schedule','classes','class-templates','bookings','overview','accounts','parents'].includes(name);
@@ -107,12 +107,12 @@ function invalidateAfterWrite(path, data) {
     else if (resource === 'player-links') {
       const player = new URLSearchParams(key.split('?')[1]).get('playerId');
       affected = (name === 'player-links' && (!player || player === data?.playerId)) ||
-        name === 'account-roles' || (name === 'parents' && (!readId || readId === encodeURIComponent(data?.playerId)));
+        (name === 'parents' && (!readId || readId === encodeURIComponent(data?.playerId)));
     } else if (resource === 'parents' && field === 'profile') {
       const player = new URLSearchParams(key.split('?')[1]).get('playerId');
       affected = (name === 'parents' && (!readId || readId === id)) || (name === 'accounts' && readId === id) ||
         (name === 'player-links' && (!player || encodeURIComponent(player) === id)) ||
-        ['users','player-search','registrations','bookings','classes','exports','account-roles','schedule'].includes(name);
+        ['users','player-search','registrations','bookings','classes','exports','schedule'].includes(name);
     } else if (resource === 'parents' && field === 'jersey') {
       affected = (name === 'parents' && (!readId || readId === id)) || name === 'player-search' || name === 'registrations';
     } else if(resource==='accounts' && field==='ledger'){

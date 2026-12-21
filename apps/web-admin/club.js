@@ -57,31 +57,39 @@ export async function exportsPage(ctx) {
 
 export async function roles(ctx) {
   const q = ctx.query.get('q') || '';
-  const profiles = [['submitted', '已填写'], ['missing', '未填写']];
-  const profile = ctx.query.get('profile') === 'missing' ? 'missing' : 'submitted';
-  const accounts = await ctx.api('/account-roles?profile=' + profile + '&q=' + encodeURIComponent(q));
+  const choices = [['all', '全部用户'], ['coach', '教练'], ['parent', '队员家长'], ['admin', '俱乐部管理员']];
+  const role = choices.find(([id]) => id === ctx.query.get('role'))?.[0] || 'all';
+  const number = Number(ctx.query.get('page'));
+  const page = Number.isInteger(number) && number > 0 && number <= 1_000_000 ? number : 1;
+  const { rows: accounts, hasNext } = await ctx.api('/account-roles?role=' + role + '&page=' + page + '&q=' + encodeURIComponent(q));
   const selected = accounts.find(a => a.id === ctx.query.get('id'));
   const coaches = selected ? await ctx.api('/coaches') : [];
   const editor = selected && box('编辑角色', html`<form class="form-pad" id="roles">
-    <p>${selected.parentName || selected.name || '未填写称呼'} · ${selected.wechatIdHint || '微信账户'}</p>
+    <p>${selected.displayName || '未填写称呼'} · ${selected.wechatIdHint || '微信账户'}</p>
     <label><input name="parent" type="checkbox" ${selected.parent ? 'checked' : ''}>队员家长</label>
     <label><input name="admin" type="checkbox" ${selected.admin ? 'checked' : ''}>俱乐部管理员（可切换全部角色）</label>
     ${select('本人教练档案', 'coach', [['', '未绑定'], ...coaches.filter(c => c.enabled || c.id === selected.coachId).map(c => [c.id, c.name])], selected.coachId)}
     ${buttons(submit('保存角色'))}</form>`);
-  const rows = accounts.map(a => [a.parentName || '未填写称呼', a.name || '未填写队员资料', a.wechatIdHint || '—',
+  const rows = accounts.map(a => [a.displayName || '未填写称呼', a.wechatIdHint || '—',
     [a.parent && '队员家长', a.coachId && '教练', a.admin && '俱乐部管理员'].filter(Boolean).join('、'),
     html`<button class="txt" data-id="${a.id}">编辑角色</button>`]);
+  const count = (page > 1 || hasNext ? '第 ' + page + ' 页 · 本页 ' : '共 ') + accounts.length + ' 个账户';
+  const list = html`${table(['用户称呼', '识别尾号', '角色', '操作'], rows, '未找到微信账户')}
+    ${page > 1 || hasNext ? html`<nav class="directory-pages" aria-label="用户翻页">
+      <button class="wb outline" data-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>上一页</button>
+      <button class="wb outline" data-page="${page + 1}" ${hasNext ? '' : 'disabled'}>下一页</button>
+    </nav>` : ''}`;
   const root = ctx.show(html`${title('用户管理')}<form role="search" class="tool-row user-toolbar">
-    <label class="web-search"><input type="search" name="q" value="${q}" placeholder="昵称、姓名或尾号" aria-label="搜索用户" maxlength="50"></label>
-    <select class="w-select" name="profile" aria-label="队员资料筛选">${options(profiles,profile)}</select>${submit('搜索')}</form>
-    ${editor || ''}${box('微信账户', table(['家长称呼', '关联队员', '识别尾号', '角色', '操作'], rows, '未找到微信账户'))}
-    ${accounts.length === 50 ? '显示前 50 个账户，可搜索缩小范围。' : ''}`);
+    <label class="web-search"><input type="search" name="q" value="${q}" placeholder="姓名、昵称或尾号" aria-label="搜索用户" maxlength="50"></label>
+    <select class="w-select" name="userRole" aria-label="用户角色">${options(choices,role)}</select>${submit('搜索')}</form>
+    ${editor || ''}${box('微信账户', list, html`<span class="secondary">${count}</span>`)}`);
   if (!root) return;
   const search = root.querySelector('[role=search]');
-  const apply = () => ctx.navigate('roles', { q: search.q.value.trim(), profile: search.profile.value });
+  const apply = () => ctx.navigate('roles', { q: search.q.value.trim(), role: search.userRole.value });
   search.onsubmit = e => { e.preventDefault(); apply(); };
-  search.profile.onchange = apply;
-  for (const button of root.querySelectorAll('[data-id]')) button.onclick = () => ctx.navigate('roles', { q, profile, id: button.dataset.id });
+  search.userRole.onchange = apply;
+  for (const button of root.querySelectorAll('[data-page]')) button.onclick = () => ctx.navigate('roles', { q, role, page: button.dataset.page });
+  for (const button of root.querySelectorAll('[data-id]')) button.onclick = () => ctx.navigate('roles', { q, role, page, id: button.dataset.id });
   const form = root.querySelector('#roles');
   if (form) form.onsubmit = e => {
     e.preventDefault();
@@ -90,7 +98,7 @@ export async function roles(ctx) {
       await ctx.write('/account-roles/' + encodeURIComponent(selected.id), 'PUT', {
         parent: form.parent.checked, admin: form.admin.checked, coachId: form.coach.value || null
       });
-      ctx.notice('角色已保存'); ctx.navigate('roles', { q, profile });
+      ctx.notice('角色已保存'); ctx.navigate('roles', { q, role, page });
     });
   };
 }

@@ -12,9 +12,9 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
       return resource === 'course-types';
     case 'registrations':
       return (resource === 'accounts' && readId === id) ||
-        ['registrations', 'parents', 'users', 'overview', 'player-links','player-search','account-roles'].includes(resource);
+        ['registrations', 'parents', 'users', 'overview', 'player-links','player-search'].includes(resource);
     case 'player-links':
-      return ['player-links', 'parents', 'account-roles'].includes(resource);
+      return ['player-links', 'parents'].includes(resource);
     case 'account-roles':
       return resource === 'account-roles' || resource === 'guardian-search' || resource === 'parents';
     case 'parents': {
@@ -22,7 +22,7 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
         const player = /[?&]playerId=([^&]*)/.exec(readPath)?.[1];
         return (resource === 'parents' && (!readId || readId === id)) || (resource === 'accounts' && readId === id) ||
           (resource === 'player-links' && (!player || player === id)) ||
-          ['users','player-search','registrations','bookings','classes','exports','account-roles','schedule'].includes(resource);
+          ['users','player-search','registrations','bookings','classes','exports','schedule'].includes(resource);
       }
       return (resource === 'parents' && (!readId || readId === id)) || resource === 'player-search' ||
         (field === 'jersey' && resource === 'registrations');
@@ -44,7 +44,7 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
       if (field === 'hours' || field === 'exceptions') {
         return resource === 'coaches' && readId === id && (readField === 'hours' || readField === 'slots');
       }
-      return ['context', 'class-templates', 'exports', 'classes', 'schedule', 'bookings', 'overview'].includes(resource) ||
+      return ['context', 'class-templates', 'exports', 'classes', 'schedule', 'bookings', 'overview', 'account-roles'].includes(resource) ||
         (resource === 'accounts' && readField === 'bookings') ||
         (resource === 'coaches' && (!readId || readId === id));
     default:

@@ -14,7 +14,7 @@ import { requireWritablePlayer, searchParents } from './parent-contact.ts';
 import { registrations, reviewRegistration, saveManagedChild } from './registration.ts';
 import { roleSessions } from './role-session.ts';
 import { businessExport, schedulePreview } from './business-export.ts';
-import { accountRoles, saveRoles } from './account-roles.ts';
+import { accountDirectory, saveRoles } from './account-roles.ts';
 import { addCoach, coachPhoto, coachDraft, listCoaches, reorderCoaches, updateCoach } from './staff-coaches.ts';
 import { pastTrainingSql, ledgerChoices } from './staff-ledger.ts';
 import type { staffSchedule } from './staff-schedule.ts';
@@ -73,6 +73,7 @@ export function registerStaffRoutes(
   authorizeWeb?: (header: string | undefined) => { subject: string } | undefined, appId = ''
 ) {
   const sessions = roleSessions('ADMIN', clock, '请先登录管理端');
+  const accountRoles = accountDirectory(db, appId);
   if (demo) {
     const salt = randomBytes(16);
     const secret = scryptSync(process.env.WBC_ADMIN_PASSWORD ?? demoPassword, salt, 64);
@@ -317,8 +318,8 @@ export function registerStaffRoutes(
         .header('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(file.filename)).send(file.body);
     });
     routes.get('/account-roles', async request => {
-      const { q, profile } = object(request.query);
-      return accountRoles(db, appId, q ? requiredText(q, 50) : '', profile);
+      const { q, role, page } = object(request.query);
+      return accountRoles(q ? requiredText(q, 50) : '', role, page === undefined ? undefined : integer(Number(page), 1, 1_000_000));
     });
     routes.put('/account-roles/:id', async (request, reply) => {
       saveRoles(db, appId, requiredText(object(request.params).id), request.body, actor(request), clock().toISOString());

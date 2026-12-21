@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { staffReadAffected } from '../src/lib/staff-read-dependencies.ts';
 
+test('用户列表只依赖账号角色和教练姓名，与队员资料和关联无关', () => {
+  const read = '/api/admin/account-roles?role=coach&page=1&q=Peng';
+  for (const write of ['coaches/c1', 'account-roles/u1'])
+    assert.ok(staffReadAffected('/api/admin/' + write, read));
+  for (const write of ['parents/p1/profile', 'registrations/p1/review', 'player-links/p1', 'coaches/c1/hours'])
+    assert.equal(staffReadAffected('/api/admin/' + write, read), false);
+});
+
 test('队员资料更新使相关姓名与目标详情失效，保留其他队员与教练的详情',()=>{
   const changed='/api/admin/parents/player-a/profile';
   for (const read of ['parents?q=07','parents/player-a','accounts/player-a?year=2026','bookings?date=2026-12-10',
