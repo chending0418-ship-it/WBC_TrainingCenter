@@ -1,21 +1,39 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { pinyin } from 'pinyin-pro';
 import { ApiError } from './booking.ts';
 import { audit, transaction } from './database.ts';
-import { accessiblePlayerLink, wechatIdHintSql } from './player-links.ts';
+import { wechatIdHintSql } from './player-links.ts';
 import { object, requiredText } from './input.ts';
 
-export function accountRoles(db: DatabaseSync, appId: string, query: string, profile?: unknown) {
-  if (profile !== undefined && profile !== 'submitted' && profile !== 'missing')
-    throw new ApiError(400, 'VALIDATION_ERROR', '请选择资料筛选范围');
-  const links = `FROM active_parent_players l JOIN children c USING(player_id)
-    WHERE l.parent_id=a.user_id AND ${accessiblePlayerLink}`;
-  const scope = profile ? ' AND ' + (profile === 'missing' ? 'NOT ' : '') + 'EXISTS (SELECT 1 ' + links + ')' : '';
-  return db.prepare(`SELECT a.user_id AS id, (SELECT group_concat(c.name,'、') ${links}) AS name,
-    coalesce(d.nickname,pc.name) AS parentName, ${wechatIdHintSql} AS wechatIdHint, a.is_parent AS parent, a.is_admin AS admin, a.coach_id AS coachId
-    FROM wechat_accounts a LEFT JOIN parent_display_names d ON d.user_id=a.user_id
-    LEFT JOIN parent_contacts pc ON pc.user_id=a.user_id WHERE a.app_id=? ${scope}
-    AND (?='' OR instr(d.nickname,?) OR instr(pc.name,?) OR instr(a.user_id,?) OR (length(a.open_id)>4 AND substr(a.open_id,-4)=?)
-      OR EXISTS (SELECT 1 ${links} AND instr(c.name,?))) ORDER BY a.user_id LIMIT 50`).all(appId,query,query,query,query,query,query);
+export function accountDirectory(db: DatabaseSync, appId: string) {
+  db.function('account_pinyin', { deterministic: true, directOnly: true }, name =>
+    typeof name === 'string' ? pinyin(name, { toneType: 'none', separator: '' }).toLowerCase() : null);
+  // A WeChat login is sufficient. Even an account with no contact or role profile is listed.
+  const accounts = db.prepare(`SELECT a.user_id AS id, coalesce(c.name,pc.name) AS fullName,
+    d.nickname, ${wechatIdHintSql} AS wechatIdHint, a.is_parent AS parent, a.is_admin AS admin, a.coach_id AS coachId
+    FROM wechat_accounts a
+    LEFT JOIN coaches c ON c.id=a.coach_id
+    LEFT JOIN parent_display_names d ON d.user_id=a.user_id
+    LEFT JOIN parent_contacts pc ON pc.user_id=a.user_id
+    WHERE a.app_id=:appId
+      AND (:role='all' OR (:role='coach' AND a.coach_id IS NOT NULL)
+        OR (:role='parent' AND a.is_parent=1) OR (:role='admin' AND a.is_admin=1))
+      AND (:q='' OR instr(lower(d.nickname),lower(:q)) OR instr(lower(coalesce(c.name,pc.name)),lower(:q))
+        OR (length(a.open_id)>4 AND substr(a.open_id,-4)=:q)
+        OR (:latin<>'' AND instr(account_pinyin(coalesce(c.name,pc.name)),:latin)))
+    ORDER BY a.coach_id IS NOT NULL DESC, a.is_admin DESC, a.user_id LIMIT 51 OFFSET :offset`);
+  return (q: string, role: unknown = 'all', page?: number) => {
+    if (typeof role !== 'string' || !['all','coach','parent','admin'].includes(role))
+      throw new ApiError(400, 'VALIDATION_ERROR', '请选择用户角色');
+    const latin = /^[a-z]{2,}$/i.test(q) ? q.toLowerCase() : '';
+    const results = accounts.all({ appId, role, q, latin, offset: ((page ?? 1) - 1) * 50 });
+    const rows = results.slice(0, 50).map(({ fullName, nickname, ...account }) => ({
+      ...account, displayName: fullName && nickname && fullName !== nickname ? fullName + '（' + nickname + '）' : fullName || nickname || null
+    }));
+    // Older builds request a plain array and use parentName for the account label.
+    if (!page) return rows.map(({displayName, ...account}) => ({...account, parentName: displayName}));
+    return { rows, hasNext: results.length > rows.length };
+  };
 }
 
 export function saveRoles(db: DatabaseSync, appId: string, id: string, payload: unknown, actor: string, now: string) {

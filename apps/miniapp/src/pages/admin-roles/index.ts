@@ -3,32 +3,44 @@ import { allowPage } from '../../lib/session';
 import { confirmAction, staffApi } from '../../lib/staff';
 import { errorMessage } from '../../lib/request';
 
-type Member = { id: string; name: string | null; parentName: string | null; wechatIdHint: string | null; parent: number; admin: number; coachId: string | null };
-const profiles = [{ id: 'submitted', label: '已填写' }, { id: 'missing', label: '未填写' }];
+type Member = { id: string; displayName: string | null; wechatIdHint: string | null; parent: number; admin: number; coachId: string | null };
+const roles = [{ id: 'all', label: '全部用户' }, { id: 'coach', label: '教练' },
+  { id: 'parent', label: '队员家长' }, { id: 'admin', label: '俱乐部管理员' }];
 Page({
   sequence: 0,
-  data: { authorized: false, profiles, filterIndex: 0, query: '', members: [] as Member[], coaches: [{ id: '', name: '未绑定' }],
+  data: { authorized: false, roles, filterIndex: 0, query: '', searched: '', page: 1, hasNext: false,
+    members: [] as Member[], coaches: [{ id: '', name: '未绑定' }],
     editing: '', parent: false, admin: false, coach: 0, busy: false, loading: true, error: '' },
   onShow() {
     const authorized = allowPage('ADMIN');
     this.setData({ authorized });
-    if (authorized) void this.search();
+    if (authorized) void this.load(this.data.searched, this.data.page);
   },
   onUnload() { this.sequence++; },
   input(event: WechatMiniprogram.Input) { this.setData({ query: event.detail.value }); },
   filter(event: WechatMiniprogram.PickerChange) {
     const index = Number(event.detail.value);
-    if (!profiles[index] || index === this.data.filterIndex) return;
+    if (!roles[index] || index === this.data.filterIndex) return;
     this.setData({ filterIndex: index });
     void this.search();
   },
-  async search() {
+  search() {
+    if (!this.data.busy) void this.load(this.data.query.trim(), 1);
+  },
+  turnPage(event: WechatMiniprogram.TouchEvent) {
+    if (this.data.loading || this.data.busy) return;
+    const page = this.data.page + Number(event.currentTarget.dataset.step);
+    if (page < 1 || (page > this.data.page && !this.data.hasNext)) return;
+    wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+    void this.load(this.data.searched, page);
+  },
+  async load(query: string, page: number) {
     const n = ++this.sequence;
-    const path = '/account-roles?profile=' + profiles[this.data.filterIndex].id + '&q=' + encodeURIComponent(this.data.query.trim());
-    this.setData({ loading: true, error: '', editing: '' });
+    const path = '/account-roles?role=' + roles[this.data.filterIndex].id + '&page=' + page + '&q=' + encodeURIComponent(query);
+    this.setData({ loading: true, error: '', editing: '', searched: query, page });
     try {
-      const members = await staffApi<Member[]>(path);
-      if (this.sequence === n) this.setData({ members });
+      const { rows, hasNext } = await staffApi<{ rows: Member[]; hasNext: boolean }>(path);
+      if (this.sequence === n) this.setData({ members: rows, hasNext });
     } catch (e) { if (this.sequence === n) this.setData({ error: errorMessage(e) }); }
     finally { if (this.sequence === n) this.setData({ loading: false }); }
   },
@@ -55,7 +67,7 @@ Page({
       await staffApi('/account-roles/' + encodeURIComponent(this.data.editing), 'PUT', {
         parent: this.data.parent, admin: this.data.admin, coachId: this.data.coaches[this.data.coach].id || null
       });
-      await this.search();
+      await this.load(this.data.searched, this.data.page);
       wx.showToast({ title: '角色已保存' });
     } catch (e) { wx.showToast({ title: errorMessage(e), icon: 'none' }); }
     finally { this.setData({ busy: false }); }

@@ -1,18 +1,17 @@
 <view wx:if="{{authorized}}" class="page-shell">
   <text class="page-title">用户管理</text>
   <form bindsubmit="search"><view class="user-toolbar">
-    <input class="field" maxlength="50" value="{{query}}" placeholder="昵称、姓名或尾号" aria-label="搜索用户" bindinput="input" confirm-type="search" bindconfirm="search"/>
-    <picker range="{{profiles}}" range-key="label" value="{{filterIndex}}" bindchange="filter" disabled="{{busy}}"><view class="profile-filter">{{profiles[filterIndex].label}}<view class="chevron"></view></view></picker>
+    <input class="field" maxlength="50" value="{{query}}" placeholder="姓名、昵称或尾号" aria-label="搜索用户" bindinput="input" confirm-type="search" bindconfirm="search"/>
+    <picker range="{{roles}}" range-key="label" value="{{filterIndex}}" bindchange="filter" disabled="{{busy}}" aria-label="用户角色"><view class="role-filter">{{roles[filterIndex].label}}<view class="chevron"></view></view></picker>
     <button class="button" form-type="submit" disabled="{{busy}}">搜索</button>
   </view></form>
   <view wx:if="{{loading}}" class="message">正在查询微信账户…</view>
   <view wx:elif="{{error}}" class="form-error">{{error}}</view>
-  <view wx:elif="{{!members.length}}" class="message">未找到微信账户。</view>
   <block wx:else>
-    <view wx:if="{{members.length === 50}}" class="muted">显示前 50 个账户，可搜索缩小范围。</view>
+    <view wx:if="{{!members.length}}" class="message">未找到微信账户。</view>
+    <view wx:elif="{{page > 1 || hasNext}}" class="muted">第 {{page}} 页 · 本页 {{members.length}} 个账户</view>
     <view wx:for="{{members}}" wx:key="id" class="list-row">
-      <view class="row-line"><text class="row-name">{{item.parentName || item.name || '未填写称呼'}}</text><text class="muted">{{item.wechatIdHint}}</text></view>
-      <view wx:if="{{item.parentName && item.name}}" class="muted">关联队员 · {{item.name}}</view>
+      <view class="row-line"><text class="row-name">{{item.displayName || '未填写称呼'}}</text><text class="muted">{{item.wechatIdHint}}</text></view>
       <view class="member-roles"><text wx:if="{{item.parent}}">队员家长</text><text wx:if="{{item.coachId}}">教练</text><text wx:if="{{item.admin}}">俱乐部管理员</text></view>
       <view wx:if="{{editing !== item.id}}" class="admin-row-actions"><button class="button quiet" data-id="{{item.id}}" disabled="{{busy}}" bindtap="edit">编辑角色</button></view>
       <view wx:else>
@@ -21,6 +20,10 @@
         <picker range="{{coaches}}" range-key="name" value="{{coach}}" bindchange="setCoach" disabled="{{busy}}"><view class="picker">本人教练档案 · {{coaches[coach].name}}</view></picker>
         <view class="admin-row-actions"><button class="button" bindtap="save" disabled="{{busy}}">保存角色</button></view>
       </view>
+    </view>
+    <view wx:if="{{page > 1 || hasNext}}" class="section-actions">
+      <button class="button quiet" data-step="-1" bindtap="turnPage" disabled="{{busy || page === 1}}">上一页</button>
+      <button class="button quiet" data-step="1" bindtap="turnPage" disabled="{{busy || !hasNext}}">下一页</button>
     </view>
   </block>
 </view>
