@@ -592,7 +592,7 @@ test('教练介绍双端共享，停用后从公开名录移除并限制登录',
   assert.equal((await app.inject({method:'POST',url:'/api/dev/coach-session',payload:{profile:'coach-'+id}})).statusCode,400);
 });
 
-test('家长联系人只能本人修改，管理员可以搜索，教练不可读取', async context => {
+test('队员档案不按电话、联系人或账号搜索，代约仍可按联系人检索，教练不可读取', async context => {
   const { app } = fixture(context);
   const admin = await session(app);
   const parent = await session(app, false);
@@ -607,13 +607,19 @@ test('家长联系人只能本人修改，管理员可以搜索，教练不可�
   assert.equal((await app.inject({ url: searchUrl, headers: parent })).statusCode, 401);
   const login = await app.inject({ method: 'POST', url: '/api/dev/coach-session', payload: { profile: 'coach-li' } });
   assert.equal((await app.inject({ url: searchUrl, headers: { authorization: 'Bearer ' + login.json().token } })).statusCode, 401);
-  const results = (await app.inject({ url: searchUrl, headers: admin })).json();
+  for (const q of ['13800','演示家长','parent','other-parent']) {
+    const url = '/api/admin/parents?q=' + encodeURIComponent(q);
+    assert.deepEqual((await app.inject({ url, headers: admin })).json(), []);
+    assert.deepEqual((await app.inject({ url:url+'&profile=submitted&page=1', headers: admin })).json().rows, []);
+  }
+  const bookingUrl = searchUrl + '&purpose=booking&status=APPROVED';
+  const results = (await app.inject({ url: bookingUrl, headers: admin })).json();
   assert.equal(results.length, 1);
   assert.equal(results[0].id, 'parent');
   assert.deepEqual(results[0].contact, contact);
   assert.equal(results[0].child.birthMonth, '2016-08');
   assert.equal((await app.inject({ method: 'DELETE', url, headers: parent })).statusCode, 204);
-  assert.deepEqual((await app.inject({ url: searchUrl, headers: admin })).json(), []);
+  assert.deepEqual((await app.inject({ url: bookingUrl, headers: admin })).json(), []);
 });
 
 test('教练排序由双端共用，重试幂等，过期或不完整的名单不会覆盖新顺序', async context => {
@@ -747,4 +753,47 @@ test('教练照片和复姓在双端同步，停用照片仅管理员可读', as
   const preview=url+'/photo/'+row.avatarKey;
   assert.equal((await app.inject({url:preview})).statusCode,401);
   assert.match((await app.inject({url:preview,headers})).json().image,/^data:image\/jpeg;base64,/);
+});
+
+test('纯教练账号不列入未建档队员，兼任家长的教练仍可管理真实队员', async context => {
+  const {app,db}=fixture(context);
+  const headers=await session(app);
+  db.exec(`INSERT INTO users(id) VALUES ('coach-only');
+    INSERT INTO wechat_accounts(user_id,app_id,open_id,coach_id,is_parent) VALUES
+      ('coach-only','','a','li',0),('parent','','b','wang',1)`);
+  const ids=async (profile:string)=>{
+    const rows=(await app.inject({url:'/api/admin/parents?profile='+profile,headers})).json();
+    return rows.map((r:{id:string})=>r.id);
+  };
+  assert.deepEqual(await ids('missing'),['new-parent']);
+  assert.deepEqual(await ids('submitted'),['parent','other-parent']);
+});
+
+test('误建档案归档后保留原记录，旧链接、关联、代约和导出不能再选到它，同名队员不受影响', async context => {
+  const {app,db}=fixture(context);
+  const headers=await session(app);
+  const parent=await session(app,false);
+  const read=(path:string)=>app.inject({url:'/api/admin/'+path,headers});
+  db.exec("UPDATE children SET name='同名',jersey_number='09' WHERE player_id='parent'; UPDATE children SET name='同名' WHERE player_id='other-parent'");
+  const original=()=>['children','parent_players','registrations','hour_entries','ledger','coaches','class_sessions'].map(table=>
+    db.prepare('SELECT * FROM '+table).all());
+  const before=original();
+  db.prepare("UPDATE players SET archived_at=? WHERE id='parent'").run(now().toISOString());
+  for (const path of ['parents?profile=submitted&q=','parents?purpose=booking&status=APPROVED&q=','player-search?q=']) {
+    const response=await read(path+encodeURIComponent('同名'));
+    assert.deepEqual(response.json().map((row:{id:string})=>row.id),['other-parent']);
+  }
+  assert.deepEqual((await read('player-links?status=APPROVED&playerId=parent')).json(),[]);
+  assert.equal((await read('parents/parent')).statusCode,404);
+  assert.equal((await read('accounts/parent')).statusCode,404);
+  const csv=await read('exports/players?format=csv');
+  assert.equal(csv.statusCode,200);
+  assert.equal(csv.body.split('同名').length-1,1);
+  const write=await app.inject({url:'/api/admin/accounts/parent/ledger',method:'POST',headers,
+    payload:{kind:'CREDIT',source:'LARGE',minutes:60,requestKey:'archived',reason:'归档测试'}});
+  assert.equal(write.statusCode,404);
+  const list=await app.inject({url:'/api/me/players',headers:parent});
+  assert.deepEqual(list.json().players,[]);
+  assert.equal((await app.inject({url:'/api/schedule',headers:parent})).statusCode,403);
+  assert.deepEqual(original(),before);
 });

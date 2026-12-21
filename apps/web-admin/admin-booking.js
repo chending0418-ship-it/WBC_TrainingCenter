@@ -76,7 +76,7 @@ export async function newBooking(ctx) {
     submit.disabled = !family || !choices[controls.choice.value];
   }
   async function loadFamilies(version) {
-    const rows = await ctx.api('/parents?status=APPROVED&q=' + encodeURIComponent(search.value.trim()));
+    const rows = await ctx.api('/parents?status=APPROVED&purpose=booking&q=' + encodeURIComponent(search.value.trim()));
     if (!ctx.active() || version !== familyVersion) return;
     families = rows;
     familySelect.innerHTML = html`${options([['', rows.length ? '请选择队员' : '没有匹配的已注册队员'], ...rows.map(r => [r.id, familyLabel(r)])], '')}`.value;

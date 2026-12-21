@@ -4,7 +4,7 @@ import type { Child, Registration } from '../../../packages/shared/contracts.js'
 import { ApiError } from './booking.ts';
 import { audit, transaction } from './database.ts';
 import { jerseyNumberInput, object, requiredText } from './input.ts';
-import { contactInput, readContact, saveContact } from './parent-contact.ts';
+import { contactInput, readContact, requireWritablePlayer, saveContact } from './parent-contact.ts';
 import { notifyRegistration } from './notification-events.ts';
 import { selectedPlayer, wechatIdHintSql } from './player-links.ts';
 import { venueDate } from './time.ts';
@@ -16,7 +16,7 @@ const fields = (staff = false) => `
     r.player_id AS userId, r.status, r.submitted_at AS submittedAt, r.reviewed_at AS reviewedAt,
     r.reason, r.revision, c.name, c.birth_month AS birthMonth, c.gender, c.jersey_number AS jerseyNumber,
     r.contact_name AS contactName, r.contact_phone AS contactPhone
-  FROM registrations r JOIN children c ON c.player_id = r.player_id
+  FROM active_registrations r JOIN children c ON c.player_id = r.player_id
 `;
 type Row = Omit<Registration, 'child' | 'contact'> & Omit<Child, 'jerseyNumber'> & { jerseyNumber: string | null; contactName: string | null; contactPhone: string | null };
 function registration(row: Row): Registration {
@@ -50,7 +50,7 @@ export function registrations(db: DatabaseSync, view: unknown, paged = false, af
   const more = items.length > 25;
   if (more) items.pop();
   const last = items.at(-1);
-  const pendingCount = Number(db.prepare("SELECT count(*) AS n FROM registrations WHERE status='PENDING'").get()?.n);
+  const pendingCount = Number(db.prepare("SELECT count(*) AS n FROM active_registrations WHERE status='PENDING'").get()?.n);
   return { rows: items.map(registration), pendingCount,
     next: more && last ? ((processed && last.reviewedAt) || last.submittedAt) + '|' + last.userId : null };
 
@@ -74,6 +74,7 @@ function genderInput(gender: unknown) {
 export function saveManagedChild(db: DatabaseSync, id: string, input: unknown, actor: string, now: Date) {
   const body = object(input), draft = object(body.child), previous = object(body.previous);
   return transaction(db, () => {
+    requireWritablePlayer(db,id);
     const current = db.prepare('SELECT name,birth_month AS birthMonth,gender,jersey_number AS jerseyNumber FROM children WHERE player_id=?').get(id);
     if (!current) throw new ApiError(404,'NOT_FOUND','未找到队员档案');
     const next = {
@@ -112,7 +113,7 @@ export function submitRegistration(db: DatabaseSync, user: string, input: unknow
           throw new ApiError(409,'REQUEST_KEY_REUSED','队员申请已变更，请重新核对');
         return { ...row, contact: readContact(db,user) };
       }
-      const dormant = db.prepare('SELECT id FROM players WHERE legacy_parent_id=? AND id NOT IN (SELECT player_id FROM children)').get(user);
+      const dormant = db.prepare('SELECT id FROM active_players WHERE legacy_parent_id=? AND id NOT IN (SELECT player_id FROM children)').get(user);
       player = String(dormant?.id ?? randomUUID());
       db.prepare(`INSERT INTO players(id,created_by,request_key) VALUES (?,?,?)
         ON CONFLICT(id) DO UPDATE SET created_by=excluded.created_by,request_key=excluded.request_key`).run(player,user,options.newKey);
@@ -164,7 +165,7 @@ export function reviewRegistration(db: DatabaseSync, user: string, input: unknow
   const reason = decision === 'RETURN' ? requiredText(inputReason, 200) : null;
   const revision = requiredText(inputRevision, 64);
   return transaction(db, () => {
-    const row = db.prepare('SELECT status, reason, reviewed_revision FROM registrations WHERE player_id = ?').get(user);
+    const row = db.prepare('SELECT status, reason, reviewed_revision FROM active_registrations WHERE player_id = ?').get(user);
     if (!row) throw new ApiError(404, 'NOT_FOUND', '未找到该注册申请');
     if (row.status === status && row.reason === reason && row.reviewed_revision === revision) return readRegistration(db, user)!;
     const result = db.prepare(`

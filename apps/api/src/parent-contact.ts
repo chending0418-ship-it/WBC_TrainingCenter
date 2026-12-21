@@ -44,8 +44,18 @@ export function saveParentProfile(db: DatabaseSync, id: string, input: unknown) 
   });
 }
 
+// A returned application stays readable. Only its family can resubmit it for review.
+export function requireWritablePlayer(db: DatabaseSync, id: string) {
+  const profile = db.prepare(`SELECT r.status FROM active_players p
+    LEFT JOIN registrations r ON r.player_id=p.id WHERE p.id=?`).get(id);
+  if (!profile)
+    throw new ApiError(404, 'NOT_FOUND', '未找到队员档案');
+  if (profile.status === 'RETURNED')
+    throw new ApiError(409, 'PLAYER_RETURNED', '队员注册已退回，当前档案仅可查看');
+}
+
 export function searchParents(db: DatabaseSync, query: string, status: unknown, profile: unknown,
-  { id, sort, page }: { id?: string; sort?: unknown; page?: number } = {}): ManagedParent[] {
+  { id, sort, page, booking }: { id?: string; sort?: unknown; page?: number; booking?: boolean } = {}): ManagedParent[] {
   const filter = status === undefined || status === '' ? '' : requiredText(status, 20);
   if (filter && !['APPROVED', 'PENDING', 'RETURNED', 'UNREGISTERED'].includes(filter)) {
     throw new ApiError(400, 'VALIDATION_ERROR', '请选择有效的注册状态');
@@ -55,6 +65,10 @@ export function searchParents(db: DatabaseSync, query: string, status: unknown, 
   }
   const profileCondition = profile === 'submitted' ? 'AND c.player_id IS NOT NULL'
     : profile === 'missing' ? 'AND c.player_id IS NULL' : '';
+  // The admin booking picker also finds a family by contact. Directory searches never do.
+  const byContact = booking && filter === 'APPROVED';
+  const statusCondition = filter ? "coalesce(r.status,'UNREGISTERED') = ?" :
+    id ? '1' : "r.status IS NOT 'RETURNED'";
   if (sort !== undefined && sort !== 'jersey-asc' && sort !== 'jersey-desc')
     throw new ApiError(400, 'VALIDATION_ERROR', '请选择有效的背号排序方式');
   const order = sort ? `NULLIF(c.jersey_number,'') IS NULL,
@@ -62,7 +76,7 @@ export function searchParents(db: DatabaseSync, query: string, status: unknown, 
     : "u.id = 'parent' DESC, u.id";
   const rows = db.prepare(`
     SELECT u.id, c.name AS childName, c.jersey_number AS jerseyNumber, c.birth_month AS birthMonth, c.gender, p.name AS contactName, p.phone, r.status AS registrationStatus
-    FROM (SELECT id,legacy_parent_id FROM players UNION ALL
+    FROM (SELECT id,legacy_parent_id FROM active_players UNION ALL
       SELECT id,id FROM users WHERE NOT EXISTS (SELECT 1 FROM players WHERE legacy_parent_id=users.id)
         AND NOT EXISTS (SELECT 1 FROM parent_players WHERE parent_id=users.id AND status<>'REMOVED')
     ) u LEFT JOIN children c ON c.player_id = u.id
@@ -70,10 +84,14 @@ export function searchParents(db: DatabaseSync, query: string, status: unknown, 
       (SELECT parent_id FROM parent_players WHERE player_id=u.id AND (status='APPROVED' OR (kind='CREATE' AND status<>'REMOVED'))
        ORDER BY status='APPROVED' DESC,kind,parent_id LIMIT 1) END
     LEFT JOIN registrations r ON r.player_id = u.id
-    WHERE ${id ? 'u.id=? AND' : ''} (? = '' OR coalesce(r.status, 'UNREGISTERED') = ?) ${profileCondition} AND (? = '' OR instr(lower(u.id), lower(?)) > 0 OR instr(lower(c.name), lower(?)) > 0
-      OR instr(lower(p.name), lower(?)) > 0 OR instr(p.phone, ?) > 0 OR c.jersey_number = ?)
+    WHERE ${id ? 'u.id=? AND' : ''} ${statusCondition} ${profileCondition}
+      AND (c.player_id IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM wechat_accounts a WHERE a.user_id=u.legacy_parent_id AND a.coach_id IS NOT NULL AND a.is_parent=0))
+      AND (? = '' OR instr(lower(c.name), lower(?)) > 0 OR c.jersey_number = ?
+        ${byContact ? 'OR instr(lower(p.name), lower(?)) > 0 OR instr(p.phone, ?) > 0' : ''})
     ORDER BY ${order} LIMIT ? OFFSET ?
-  `).all(...(id ? [id] : []), filter, filter, query, query, query, query, query, query, page ? 51 : 50, ((page ?? 1) - 1) * 50) as unknown as
+  `).all(...(id ? [id] : []), ...(filter ? [filter] : []), query, query, query,
+    ...(byContact ? [query,query] : []), page ? 51 : 50, ((page ?? 1) - 1) * 50) as unknown as
     (Omit<ManagedParent, 'contact' | 'child'> & { contactName: string | null; phone: string | null;
       birthMonth: NonNullable<ManagedParent['child']>['birthMonth']; gender: NonNullable<ManagedParent['child']>['gender'] })[];
   return rows.map(({ contactName, phone, birthMonth, gender, ...account }) => ({

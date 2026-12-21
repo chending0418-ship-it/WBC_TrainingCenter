@@ -11,11 +11,12 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
     case 'course-types':
       return resource === 'course-types';
     case 'registrations':
-      return ['registrations', 'parents', 'overview', 'player-links','player-search','account-roles'].includes(resource);
+      return (resource === 'accounts' && readId === id) ||
+        ['registrations', 'parents', 'users', 'overview', 'player-links','player-search','account-roles'].includes(resource);
     case 'player-links':
       return ['player-links', 'parents', 'account-roles'].includes(resource);
     case 'account-roles':
-      return resource === 'account-roles' || resource === 'guardian-search';
+      return resource === 'account-roles' || resource === 'guardian-search' || resource === 'parents';
     case 'parents': {
       if (field === 'profile') {
         const player = /[?&]playerId=([^&]*)/.exec(readPath)?.[1];

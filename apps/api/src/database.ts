@@ -57,6 +57,18 @@ export function openDatabase(path: string): DatabaseSync {
     });
   }
   configureOperationLog(db);
+  // Keep the original player, registration, links and all financial history intact.
+  // Only active records can be selected for new business.
+  if (Number(db.prepare('PRAGMA user_version').get()?.user_version) < 27) transaction(db, () => {
+    if (Number(db.prepare('PRAGMA user_version').get()?.user_version) >= 27) return;
+    db.exec(`
+      ALTER TABLE players ADD COLUMN archived_at TEXT;
+      CREATE VIEW active_players AS SELECT * FROM players WHERE archived_at IS NULL;
+      CREATE VIEW active_children AS SELECT c.* FROM children c JOIN active_players p ON p.id=c.player_id;
+      CREATE VIEW active_registrations AS SELECT r.* FROM registrations r JOIN active_players p ON p.id=r.player_id;
+      CREATE VIEW active_parent_players AS SELECT l.* FROM parent_players l JOIN active_players p ON p.id=l.player_id;
+      PRAGMA user_version=27;`);
+  });
   return db;
 }
 

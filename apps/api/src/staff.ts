@@ -10,7 +10,7 @@ import { audit, transaction } from './database.ts';
 import { dateInput, expectedRevision, integer, jerseyNumberInput, ledgerWindow, object, requiredText, selection } from './input.ts';
 import { announcementDraft, announcementPage, changeAnnouncement, publishAnnouncement } from './announcements.ts';
 import { registerLinkAdmin } from './player-links.ts';
-import { searchParents } from './parent-contact.ts';
+import { requireWritablePlayer, searchParents } from './parent-contact.ts';
 import { registrations, reviewRegistration, saveManagedChild } from './registration.ts';
 import { roleSessions } from './role-session.ts';
 import { businessExport, schedulePreview } from './business-export.ts';
@@ -125,12 +125,14 @@ export function registerStaffRoutes(
   function users(): ManagedUser[] {
     return db.prepare(`
       SELECT u.id, c.name AS childName
-      FROM players u LEFT JOIN children c ON c.player_id = u.id ORDER BY u.id = 'parent' DESC, u.id
+      FROM active_players u LEFT JOIN children c ON c.player_id = u.id
+      LEFT JOIN registrations r ON r.player_id=u.id WHERE r.status IS NOT 'RETURNED'
+      ORDER BY u.id = 'parent' DESC, u.id
     `).all() as unknown as ManagedUser[];
   }
 
   function requireUser(id: string): void {
-    if (!db.prepare('SELECT 1 FROM players WHERE id = ?').get(id)) {
+    if (!db.prepare('SELECT 1 FROM active_players WHERE id = ?').get(id)) {
       throw new ApiError(404, 'NOT_FOUND', '未找到该队员账户');
     }
   }
@@ -167,7 +169,7 @@ export function registerStaffRoutes(
       const now = clock().toISOString();
       const date = venueDate(now);
       if (object(request.query).queue === '1') {
-        const applications = db.prepare("SELECT count(*) AS total,min(submitted_at) AS first FROM registrations WHERE status='PENDING'").get();
+        const applications = db.prepare("SELECT count(*) AS total,min(submitted_at) AS first FROM active_registrations WHERE status='PENDING'").get();
         const bookings = db.prepare("SELECT count(*) AS total,min(starts_at) AS first FROM bookings WHERE status='CONFIRMED' AND (cancel_request_id IS NOT NULL OR (approval_pending=1 AND starts_at>?))").get(now);
         return { applications,bookings };
       }
@@ -184,7 +186,7 @@ export function registerStaffRoutes(
         SELECT COUNT(*) AS total FROM bookings WHERE status = 'CONFIRMED' AND approval_pending = 0
           AND starts_at >= ? AND starts_at < ?
       `).get(starts, ends);
-      const pendingRegistrations = Number(db.prepare("SELECT count(*) AS n FROM registrations WHERE status = 'PENDING'").get()?.n);
+      const pendingRegistrations = Number(db.prepare("SELECT count(*) AS n FROM active_registrations WHERE status = 'PENDING'").get()?.n);
       return { pendingRegistrations, pending: Number(pending?.total), todayClasses: Number(classes?.total), todayAppointments: Number(appointments?.total) };
     });
     routes.get('/coaches', async () => listCoaches(db));
@@ -332,8 +334,12 @@ export function registerStaffRoutes(
       request.body, actor(request), clock()));
     routes.put('/parents/:id/jersey', async (request, reply) => {
       const number = jerseyNumberInput(object(request.body).number);
-      if (!db.prepare('UPDATE children SET jersey_number = ? WHERE player_id = ?').run(number, requiredText(object(request.params).id)).changes)
-        throw new ApiError(404, 'NOT_FOUND', '未找到队员档案');
+      const id = requiredText(object(request.params).id);
+      transaction(db, () => {
+        requireWritablePlayer(db,id);
+        if (!db.prepare('UPDATE children SET jersey_number = ? WHERE player_id = ?').run(number,id).changes)
+          throw new ApiError(404, 'NOT_FOUND', '未找到队员档案');
+      });
       return reply.code(204).send();
     });
     routes.get('/parents/:id', async request => {
@@ -343,10 +349,10 @@ export function registerStaffRoutes(
       return {...family,hours:hoursSummary(db,id,trainingYear(clock()),clock().toISOString())};
     });
     routes.get('/parents', async request => {
-      const { q: query, status, profile, sort, page: rawPage } = object(request.query);
+      const { q: query, status, profile, sort, page: rawPage, purpose } = object(request.query);
       const page = rawPage === undefined ? undefined : integer(Number(rawPage), 1, 1_000_000);
       const now=clock().toISOString();
-      const matches = searchParents(db, query ? requiredText(query,50) : '', status, profile, { sort, page });
+      const matches = searchParents(db, query ? requiredText(query,50) : '', status, profile, { sort, page, booking:purpose==='booking' });
       const rows = matches.slice(0, 50);
       const accounts=summaries(db,rows.map(p=>p.id),trainingYear(now),now);
       const items = rows.map(p=>({...p,hours:accounts.get(p.id)}));
@@ -354,7 +360,9 @@ export function registerStaffRoutes(
     });
     routes.get('/accounts/:id', async request => {
       const userId = requiredText(object(request.params).id);
-      const identity=db.prepare('SELECT name AS childName,jersey_number AS jerseyNumber FROM children WHERE player_id=?').get(userId);
+      const identity=db.prepare(`SELECT c.name AS childName,c.jersey_number AS jerseyNumber,r.status AS registrationStatus
+        FROM active_children c LEFT JOIN registrations r USING(player_id) WHERE c.player_id=?`).get(userId);
+      if (!identity) throw new ApiError(404,'NOT_FOUND','未找到队员档案');
       return {...identity,...hoursPage(db,userId,integer(Number(object(request.query).year??trainingYear(clock())),2000,2100),clock().toISOString(),ledgerWindow(object(request.query)).before)};
     });
     routes.get('/accounts/:id/bookings', async request => {

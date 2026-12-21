@@ -4,6 +4,7 @@ import { asSystem } from './operation-log.ts';
 import { ApiError } from './booking.ts';
 import { audit, transaction } from './database.ts';
 import { integer, requiredText } from './input.ts';
+import { requireWritablePlayer } from './parent-contact.ts';
 import { venueDate } from './time.ts';
 
 export const trainingYear = (instant: string | Date) => Number(venueDate(instant).slice(0, 4));
@@ -200,6 +201,7 @@ export function postHours(
 ) {
   if (!db.prepare('SELECT 1 FROM children WHERE player_id=?').get(player))
     throw new ApiError(409, 'CHILD_PROFILE_REQUIRED', '请先完成队员建档');
+  requireWritablePlayer(db, player);
   const reason = requiredText(body.reason, 100);
   const kind = body.kind;
   let source = body.source,
@@ -238,8 +240,6 @@ export function postHours(
     source = classKind(source);
     if (kind !== 'CREDIT' && kind !== 'ADJUST') throw new ApiError(400, 'INVALID_ENTRY', '请选择课时操作');
     delta = integer(body.minutes, kind === 'ADJUST' ? -600000 : 1, 600000, '课时数量须精确到分钟');
-    if (kind === 'CREDIT' && source === 'LARGE' && ![1200, 1800, 2400, 3000].includes(delta))
-      throw new ApiError(400, 'INVALID_PACK', '大团队训练可充值 20、30、40 或 50 小时');
     if (!delta) throw new ApiError(400, 'INVALID_ENTRY', '课时数量不能为零');
     if (body.trainingId) {
       trainingId = requiredText(body.trainingId);

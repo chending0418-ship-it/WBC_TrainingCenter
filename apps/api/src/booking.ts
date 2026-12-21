@@ -114,7 +114,7 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     const reservations = new Map<string,FamilyReservation[]>();
     if (parent && rows.length) {
       const held = db.prepare(`SELECT b.class_id AS classId,b.id,b.player_id AS playerId,c.name AS playerName,
-        b.cancel_request_id AS cancelRequestId,b.last_denied_cancel_id AS deniedCancelId FROM parent_players l
+        b.cancel_request_id AS cancelRequestId,b.last_denied_cancel_id AS deniedCancelId FROM active_parent_players l
         JOIN bookings b ON b.player_id=l.player_id JOIN children c ON c.player_id=b.player_id
         WHERE l.parent_id=? AND l.status='APPROVED' AND b.status='CONFIRMED' AND b.class_id IS NOT NULL
         AND b.starts_at>=? AND b.starts_at<? ORDER BY c.name,b.id`).all(parent,from,until) as unknown as (FamilyReservation & {classId:string})[];
@@ -140,7 +140,7 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
   }
 
   function requireEligible(user: string) {
-    const row = db.prepare('SELECT status FROM registrations WHERE player_id = ?').get(user);
+    const row = db.prepare('SELECT status FROM active_registrations WHERE player_id = ?').get(user);
     if (!row) throw new ApiError(409, 'CHILD_PROFILE_REQUIRED', '预约前请先注册队员');
     if (row.status !== 'APPROVED') throw new ApiError(409, 'REGISTRATION_REQUIRED',
       row.status === 'RETURNED' ? '请先补充注册资料' : '队员注册正在审核');
@@ -149,7 +149,7 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
   function wallets(parent: string) {
     // The account page needs balances for this family, but none of the individual ledger rows.
     const now=clock().toISOString(), year=trainingYear(now);
-    const rows=db.prepare(`SELECT c.player_id AS id,c.name,c.jersey_number AS jerseyNumber FROM parent_players l
+    const rows=db.prepare(`SELECT c.player_id AS id,c.name,c.jersey_number AS jerseyNumber FROM active_parent_players l
       JOIN children c USING(player_id) WHERE parent_id=? AND ${accessiblePlayerLink} ORDER BY c.name,c.player_id`).all(parent);
     const balances=summaries(db,rows.map(row=>String(row.id)),year,now);
     return rows.map(row=>({...row,hours:balances.get(String(row.id))}));
@@ -209,7 +209,7 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     const upcoming = period === 'upcoming';
     const order = upcoming ? 'ASC' : 'DESC';
     const comparison = upcoming ? '>' : '<';
-    const playerScope = family ? `b.player_id IN (SELECT player_id FROM parent_players WHERE parent_id=? AND ${accessiblePlayerLink})` : 'b.player_id=?';
+    const playerScope = family ? `b.player_id IN (SELECT player_id FROM active_parent_players WHERE parent_id=? AND ${accessiblePlayerLink})` : 'b.player_id=?';
     const scope = 'b.hour_source IS NOT NULL AND '+ playerScope + (parent ? ' AND ' + privateBookingAccess : '');
     const access = parent ? [owner,parent] : [owner];
     const cursor = after && db.prepare('SELECT b.starts_at FROM bookings b WHERE b.id=? AND ' + scope).get(after,...access);
@@ -290,7 +290,7 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
   function requestCancellation(id: string, parent: string, previousDecision: string | null) {
     transaction(db, () => {
       const row = db.prepare(`SELECT b.* FROM bookings b WHERE b.id=? AND b.hour_source IS NOT NULL
-        AND b.player_id IN (SELECT player_id FROM parent_players WHERE parent_id=? AND status='APPROVED')`).get(id, parent);
+        AND b.player_id IN (SELECT player_id FROM active_parent_players WHERE parent_id=? AND status='APPROVED')`).get(id, parent);
       if (!row) throw new ApiError(404, 'NOT_FOUND', '未找到该预约');
       if (row.status === 'CANCELLED' || row.cancel_request_id) return;
       if (row.last_denied_cancel_id !== previousDecision) throw new ApiError(409, 'ALREADY_PROCESSED', '申请已处理，请刷新预约');

@@ -10,7 +10,7 @@ import { registrations, bookings } from './reviews.js';
 import { announcements } from './announcements.js';
 
 const menu = [
-  ['dashboard', '工作台', 'schedule'], ['people', '队员档案', 'parents'], ['finance', '课时管理', 'points'],
+  ['dashboard', '工作台', 'schedule'], ['people', '队员档案', 'parents'],
   ['schedule', '排课管理', 'schedule'], ['coaches', '教练管理', 'coaches'],
   ['registrations', '队员注册审核', 'types'], ['bookings', '预约管理', 'bookings'],
   ['playerLinks', '家长关联', 'parents'], ['roles', '用户管理', 'parents'], ['exportsPage', '信息导出', 'export'], ['announcements','公告管理','announcements']
@@ -118,7 +118,7 @@ function invalidateAfterWrite(path, data) {
     } else if(resource==='accounts' && field==='ledger'){
       affected=(name==='accounts' && readId===id)||(name==='parents' && (!readId||readId===id));
     } else if (resource === 'account-roles') {
-      affected = name === 'account-roles' || name === 'guardian-search';
+      affected = name === 'account-roles' || name === 'guardian-search' || name === 'parents';
     } else {
       affected = true;
     }
@@ -232,7 +232,7 @@ async function render() {
   if (!token) return login();
   const [requested, query] = location.hash.slice(1).split('?');
   const page = Object.hasOwn(pages, requested) ? requested : 'dashboard';
-  const section = ({ person: 'people', newClass: 'schedule', classTemplates: 'schedule', classCoaches: 'schedule',
+  const section = ({ person: 'people', finance: 'people', newClass: 'schedule', classTemplates: 'schedule', classCoaches: 'schedule',
     editCoach: 'coaches', newBooking: 'bookings', bookingDay: 'bookings' })[page] || page;
   const sectionName = menu.find(([id]) => id === section)[1];
   identity.hidden = false;
@@ -286,7 +286,7 @@ async function render() {
       catch (error) {
         if (active()) {
           notice(error.message);
-          if (['PLAYER_PROFILE_CHANGED', 'COACH_ORDER_CHANGED', 'SCHEDULE_CHANGED', 'REGISTRATION_CHANGED', 'ALREADY_PROCESSED', 'ALREADY_CANCELLED', 'TOO_LATE', 'ALREADY_REVERSED'].includes(error.code)) {
+          if (['PLAYER_RETURNED', 'PLAYER_PROFILE_CHANGED', 'COACH_ORDER_CHANGED', 'SCHEDULE_CHANGED', 'REGISTRATION_CHANGED', 'ALREADY_PROCESSED', 'ALREADY_CANCELLED', 'TOO_LATE', 'ALREADY_REVERSED'].includes(error.code)) {
             render();
           }
         }

@@ -2,6 +2,7 @@
   <text class="page-title">编辑队员资料</text>
   <view wx:if="{{error}}" class="form-error">{{error}}<button wx:if="{{!family}}" class="button quiet" bindtap="load">重新查询</button></view>
   <view wx:if="{{loading}}" class="message">正在查询队员档案…</view>
+  <view wx:elif="{{family.registrationStatus === 'RETURNED'}}" class="message">{{family.childName}} · 注册已退回，当前档案仅可查看。</view>
   <block wx:elif="{{family}}">
     <view class="row-name">{{family.childName}}</view>
     <view class="section-title">队员资料</view>

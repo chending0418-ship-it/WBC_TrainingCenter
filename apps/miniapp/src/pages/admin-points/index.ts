@@ -1,10 +1,10 @@
-import type { HourAccount } from '../../../../../packages/shared/contracts.js';
+import type { HourAccount, RegistrationStatus } from '../../../../../packages/shared/contracts.js';
 import { allowPage, invalidateRead, readVersion } from '../../lib/session';
 import { staffApi, staffWrite, confirmAction } from '../../lib/staff';
-import { errorMessage } from '../../lib/client';
+import { RequestError, errorMessage } from '../../lib/client';
 import { datetime } from '../../lib/display';
 
-const modes = ['开通大团队训练年卡', '增加大团队训练课时', '增加精品小团课课时', '调整大团队训练课时', '调整精品小团课课时'];
+const modes = ['开通大团队训练年卡', '充值大团队训练课时', '充值精品小团课课时', '调整大团队训练课时', '调整精品小团课课时'];
 const sources = ['PASS', 'LARGE', 'SMALL', 'LARGE', 'SMALL'];
 type Entry = HourAccount['entries'][number] & { date: string; undo: boolean };
 Page({
@@ -19,10 +19,8 @@ Page({
     adjusting: false,
     year: Number(new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 4)),
     modes,
-    credits: modes.slice(0, 3),
-    adjustments: modes.slice(3),
+    readOnly: false,
     mode: 0,
-    packs:[20,30,40,50],
     amount: '',
     reason: '',
     busy: false,
@@ -42,10 +40,14 @@ Page({
     return '/accounts/' + encodeURIComponent(this.data.id) + '?year=' + this.data.year;
   },
   onLoad(o) {
-    const mode = o.mode === 'adjust' ? 3 : Math.max(0, Math.min(4, Number(o.mode) || 0));
+    if (!o.userId) {
+      wx.redirectTo({ url: '/pages/admin-parents/index' });
+      return;
+    }
+    const mode = o.mode === 'adjust' ? 3 : modes[Number(o.mode)] ? Number(o.mode) : 1;
     this.setData({
-      id: o.userId || '',
-      mode, amount: mode===1?'20':'',
+      id: o.userId,
+      mode,
       form: o.form === '1',
       adjusting: mode >= 3,
       original: Number(o.original) || 0,
@@ -76,30 +78,6 @@ Page({
   onUnload() {
     this.sequence++;
   },
-  pickPlayer() {
-    if (this.data.busy) return;
-    wx.navigateTo({
-      url: '/pages/admin-family-picker/index?finance=1',
-      events: {
-        familySelected: (p: { id: string; label: string }) => {
-          if (p.id === this.data.id) return;
-          this.setData({
-            id: p.id,
-            name: p.label,
-            jerseyNumber: '',
-            currentAnnual: false,
-            summary: null,
-            original: 0,
-            amount: this.data.mode===1?'20':'',
-            reason: '',
-            rows: [],
-            next: null
-          });
-          void this.load();
-        }
-      }
-    });
-  },
   selectYear(e: WechatMiniprogram.PickerChange) {
     if (Number(e.detail.value) === this.data.year) return;
     this.setData({ year: Number(e.detail.value), summary: null, rows: [], next: null, original: 0 });
@@ -110,7 +88,7 @@ Page({
     this.navigateForm(mode, 0);
   },
   navigateForm(mode: number, original: number) {
-    if (this.data.busy || !this.data.id) return;
+    if (this.data.busy || this.data.readOnly || !this.data.summary || !this.data.id) return;
     wx.navigateTo({
       url:
         '/pages/admin-points/index?form=1&userId=' +
@@ -123,16 +101,10 @@ Page({
         original
     });
   },
-  selectPack(e:WechatMiniprogram.PickerChange) {
-    this.setData({amount:String(this.data.packs[Number(e.detail.value)])});
-  },
   selectMode(e: WechatMiniprogram.PickerChange) {
-    this.setData({
-      mode: Number(e.detail.value) + (this.data.adjusting ? 3 : 0),
-      original: 0,
-      reason: '',
-      amount: !this.data.adjusting && Number(e.detail.value)===1?'20':''
-    });
+    const mode = Number(e.detail.value);
+    if (mode === this.data.mode || !modes[mode] || this.data.busy) return;
+    this.setData({ mode, adjusting: mode >= 3, amount: '', trainingIndex: 0, error: '' });
   },
   change(e: WechatMiniprogram.Input) {
     this.setData({ [e.currentTarget.dataset.field]: e.detail.value });
@@ -142,16 +114,20 @@ Page({
     this.setData({ loading: true, error: '' });
     try {
       const data = await staffApi<
-        HourAccount & { childName: string; jerseyNumber: string | null }
+        HourAccount & { childName: string; jerseyNumber: string | null; registrationStatus: RegistrationStatus | null }
       >(this.path() + (before ? '&before=' + before : ''));
       if (seq !== this.sequence) return;
       if (!before) this.shownVersion = readVersion('/api/admin' + this.path());
+      const readOnly = data.registrationStatus === 'RETURNED';
       const rows = data.entries.map((e) => ({
         ...e,
         date: datetime(e.createdAt),
         undo: ['OPEN', 'CREDIT', 'ADJUST'].includes(e.kind) && !e.reversedBy
       }));
       this.setData({
+        readOnly,
+        form: !readOnly && this.data.form,
+        original: readOnly ? 0 : this.data.original,
         name: data.childName,
         jerseyNumber: data.jerseyNumber || '',
         currentAnnual: !!data.currentAnnual,
@@ -198,16 +174,17 @@ Page({
   },
   async save() {
     const { id, busy, mode, year, original, amount, reason, name } = this.data;
-    if (busy || !id) return;
+    if (busy || !id || this.data.readOnly || !this.data.summary || !this.data.form) return;
     const minutes = Math.round(Number(amount) * 60),
       kind = original ? 'REVERSE' : mode === 0 ? 'OPEN' : mode < 3 ? 'CREDIT' : 'ADJUST';
-    if (!reason.trim()) return this.setData({ error: '请填写办理原因。' });
+    if (!reason.trim()) return this.setData({ error: '请填写备注。' });
     if (
       !original &&
       mode > 0 &&
       (!minutes ||
         !Number.isSafeInteger(minutes) ||
         Math.abs(Number(amount) * 60 - minutes) > 0.00001 ||
+        Math.abs(minutes) > 600000 ||
         (mode < 3 && minutes < 0))
     )
       return this.setData({ error: '请输入有效的小时数，最小单位为一分钟。' });
@@ -219,7 +196,7 @@ Page({
           action,
           name +
             ' · ' +
-            (mode===0 ? year + ' 年 · ' : '') +
+            (!original && mode===0 ? year + ' 年 · ' : '') +
             action +
             (original || !mode ? '' : ' ' + amount + ' 小时'),
           '确认'
@@ -240,10 +217,13 @@ Page({
                 kind === 'ADJUST' && minutes < 0 ? this.data.choices[this.data.trainingIndex].id : undefined
             }
       );
-      if (this.data.form) wx.navigateBack();
-      else await this.load();
+      wx.navigateBack();
       wx.showToast({ title: '已保存' });
     } catch (e) {
+      if (e instanceof RequestError && e.code === 'PLAYER_RETURNED') {
+        this.setData({readOnly: true, form: false, original: 0});
+        await this.load();
+      }
       this.setData({ error: errorMessage(e) });
     } finally {
       this.setData({ busy: false });

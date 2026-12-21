@@ -29,8 +29,7 @@ Page({
       { page: 'admin-parents', label: '队员档案', icon: 'roster' },
       { page: 'admin-links', label: '家长关联', icon: 'parents' },
       { page: 'admin-export', label: '信息导出', icon: 'export' },
-      { page: 'admin-roles', label: '用户管理', icon: 'permissions' },
-      { page: 'admin-points', label: '课时管理', icon: 'points' }
+      { page: 'admin-roles', label: '用户管理', icon: 'permissions' }
     ]
   },
   request: 0,

@@ -7,7 +7,7 @@ import { object, requiredText } from './input.ts';
 export function accountRoles(db: DatabaseSync, appId: string, query: string, profile?: unknown) {
   if (profile !== undefined && profile !== 'submitted' && profile !== 'missing')
     throw new ApiError(400, 'VALIDATION_ERROR', '请选择资料筛选范围');
-  const links = `FROM parent_players l JOIN children c USING(player_id)
+  const links = `FROM active_parent_players l JOIN children c USING(player_id)
     WHERE l.parent_id=a.user_id AND ${accessiblePlayerLink}`;
   const scope = profile ? ' AND ' + (profile === 'missing' ? 'NOT ' : '') + 'EXISTS (SELECT 1 ' + links + ')' : '';
   return db.prepare(`SELECT a.user_id AS id, (SELECT group_concat(c.name,'、') ${links}) AS name,

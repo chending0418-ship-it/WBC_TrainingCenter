@@ -4,8 +4,8 @@ import { createApp } from '../src/app.ts';
 import { openDatabase } from '../src/database.ts';
 import { dateAt } from '../src/time.ts';
 
-async function fixture(t: TestContext) {
-  let now = new Date(dateAt('2027-12-30', 480));
+async function fixture(t: TestContext, start = dateAt('2027-12-30', 480)) {
+  let now = new Date(start);
   const db = openDatabase(':memory:');
   const app = createApp(db, () => now);
   t.after(() => app.close());
@@ -223,18 +223,63 @@ test('停开班次核对最新人数，全部释放预约占用并保留历史�
   assert.equal(latest.entries.filter((e: { kind: string }) => e.kind === 'RELEASE').length, 1);
 });
 
-test('大团队训练四档入账跨年共用，小团课和人工调整继续支持小数小时', async t => {
-  const {write,account}=await fixture(t);
-  const before=(await account(2027)).large.available;
-  for(const hours of [20,30,40,50]) {
-    const credit={source:'LARGE',kind:'CREDIT',minutes:hours*60};
-    const response=await write(credit,'pack-'+hours);
-    assert.equal(response.statusCode,200);
-    assert.equal((await write(credit,'pack-'+hours)).json().id,response.json().id);
+test('两种课时均可自定义充值，跨年后仍可预约，调整和撤销保留分类', async t => {
+  const {write,account,staffAccount,quote,setClock}=await fixture(t,dateAt('2027-12-31',1439));
+  const before=await account(2027);
+  for (const minutes of [0,-30,0.5,600001]) {
+    assert.equal((await write({source:'LARGE',kind:'CREDIT',minutes},'invalid-'+minutes)).statusCode,400);
   }
-  assert.equal((await write({source:'LARGE',kind:'CREDIT',minutes:25*60},'invalid')).json().code,'INVALID_PACK');
-  assert.equal((await account(2028)).large.available,before+140*60);
-  assert.equal((await write({source:'SMALL',kind:'CREDIT',minutes:90},'small')).statusCode,200);
-  assert.equal((await write({source:'LARGE',kind:'ADJUST',minutes:-90},'manual')).statusCode,200);
-  assert.equal((await account(2028)).large.available,before+140*60-90);
+  for (const minutes of [1,90,25*60,20*60]) {
+    const credit={source:'LARGE',kind:'CREDIT',minutes};
+    const response=await write(credit,'pack-'+minutes);
+    assert.equal(response.statusCode,200);
+    assert.equal((await write(credit,'pack-'+minutes)).json().id,response.json().id);
+  }
+  const purchased=1+90+45*60;
+  assert.equal((await write({source:'SMALL',kind:'CREDIT',minutes:135},'small')).statusCode,200);
+  const manual=await write({source:'LARGE',kind:'ADJUST',minutes:-90},'manual');
+  assert.equal(manual.statusCode,200);
+  setClock('2028-01-01',1);
+  for (const read of [account,staffAccount]) {
+    const after=await read(2028);
+    assert.equal(after.large.available,before.large.available+purchased-90);
+    assert.equal(after.large.breakdown.purchased,before.large.breakdown.purchased+purchased);
+    assert.equal(after.large.breakdown.deducted,90);
+    assert.equal(after.small.available,before.small.available+135);
+  }
+  for (const [lesson,kind] of [['stability','large'],['strength','small']]) {
+    const result=await quote('2028-01-02-'+lesson);
+    assert.equal(result.statusCode,200);
+    assert.equal(result.json().availableMinutes,(await account(2028))[kind].available);
+  }
+  assert.equal((await write({kind:'REVERSE',original:manual.json().id},'reverse')).statusCode,200);
+  assert.equal((await account(2028)).large.available,before.large.available+purchased);
+});
+
+test('退回后双端旧链接只读，充值、调整、开卡、撤销和背号修改均无写入', async t => {
+  const {app,db,write}=await fixture(t);
+  const credit=await write({source:'LARGE',kind:'CREDIT',minutes:135},'first');
+  db.exec("UPDATE registrations SET status='RETURNED' WHERE player_id='parent'");
+  const snapshot=()=>['hour_entries','annual_passes','staff_requests','children'].map(table=>db.prepare('SELECT * FROM '+table).all());
+  const before=snapshot();
+  for (const root of ['/api/admin','/wbctraining/admin/api']) {
+    const login=await app.inject({method:'POST',url:root+'/session',payload:{password:'wbc-demo-2026'}});
+    const headers={authorization:'Bearer '+login.json().token};
+    const read=async (path:string)=>(await app.inject({headers,url:root+path})).json();
+    assert.equal((await read('/accounts/parent')).registrationStatus,'RETURNED');
+    assert.equal((await read('/parents/parent')).registrationStatus,'RETURNED');
+    assert.deepEqual((await read('/parents?profile=submitted&page=1&q='+encodeURIComponent('陈'))).rows,[]);
+    assert.equal((await read('/parents?status=RETURNED&page=1')).rows[0].id,'parent');
+    for (const entry of [{kind:'OPEN',source:'PASS',year:2028},{kind:'CREDIT',source:'SMALL',minutes:60},
+      {kind:'ADJUST',source:'LARGE',minutes:-15},{kind:'ADJUST',source:'SMALL',minutes:60},
+      {kind:'REVERSE',original:credit.json().id}]) {
+      const result=await app.inject({method:'POST',url:root+'/accounts/parent/ledger',headers,
+        payload:{...entry,requestKey:'blocked',reason:'退回后操作'}});
+      assert.equal(result.statusCode,409);
+      assert.equal(result.json().code,'PLAYER_RETURNED');
+    }
+    const jersey=await app.inject({method:'PUT',url:root+'/parents/parent/jersey',headers,payload:{number:'10'}});
+    assert.equal(jersey.json().code,'PLAYER_RETURNED');
+  }
+  assert.deepEqual(snapshot(),before);
 });

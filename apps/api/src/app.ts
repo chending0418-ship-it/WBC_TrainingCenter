@@ -141,7 +141,7 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
     reply.header('Cache-Control', 'private, no-store');
     const parent = user(request), query = object(request.query);
     const fallback = query.fallback === 'public';
-    const verified = db.prepare(`SELECT 1 FROM parent_players l JOIN registrations r USING(player_id)
+    const verified = db.prepare(`SELECT 1 FROM active_parent_players l JOIN registrations r USING(player_id)
       WHERE l.parent_id=? AND l.status='APPROVED' AND r.status='APPROVED' LIMIT 1`).get(parent);
     if (!verified) {
       if (fallback) return { access: 'PUBLIC', ...service.publicSchedule() };

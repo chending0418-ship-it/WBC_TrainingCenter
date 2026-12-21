@@ -38,7 +38,7 @@ Page({
   changeGender(event: WechatMiniprogram.PickerChange) { this.setData({gender:Number(event.detail.value) === 0 ? 'MALE' : 'FEMALE',dirty:true}); },
   async saveProfile() {
     const {family,busy} = this.data;
-    if (busy || !family?.child) return;
+    if (busy || !family?.child || family.registrationStatus === 'RETURNED') return;
     const name = this.data.name.trim(), number = this.data.number.trim();
     if (!name) return this.setData({ error: '请填写队员姓名' });
     if (!/^\d{0,4}$/.test(number)) return this.setData({ error: '背号可填 1 至 4 位数字，或留空' });
@@ -54,13 +54,13 @@ Page({
         dirty:false,name,number });
       wx.showToast({ title:'队员资料已保存' });
     } catch (error) {
-      if (error instanceof RequestError && error.code === 'PLAYER_PROFILE_CHANGED') await this.load();
+      if (error instanceof RequestError && ['PLAYER_PROFILE_CHANGED','PLAYER_RETURNED'].includes(error.code)) await this.load();
       this.setData({ error:errorMessage(error) });
     } finally { this.setData({busy:false}); }
   },
   async editLink(event: WechatMiniprogram.TouchEvent) {
     const { family, busy, guardian, guardians } = this.data;
-    if (busy || !family) return;
+    if (busy || !family || family.registrationStatus === 'RETURNED') return;
     this.setData({ busy: true, error: '' });
     try {
       const key = event.currentTarget.dataset.revision;

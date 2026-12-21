@@ -10,3 +10,10 @@ test('队员资料更新使相关姓名与目标详情失效，保留其他队�
   for (const read of ['parents/player-b','accounts/player-b','player-links?playerId=player-b','coaches','context','announcements'])
     assert.equal(staffReadAffected(changed,'/api/admin/'+read),false,read);
 });
+
+test('审核结果使对应队员的课时操作权限和名单失效，不影响另一人的课时',()=>{
+  const write='/api/admin/registrations/p1/review';
+  assert.ok(staffReadAffected(write,'/api/admin/accounts/p1?year=2027'));
+  assert.ok(staffReadAffected(write,'/api/admin/parents?profile=submitted&page=2'));
+  assert.equal(staffReadAffected(write,'/api/admin/accounts/p2?year=2027'),false);
+});

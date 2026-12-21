@@ -4,7 +4,7 @@
 .member-line.boxed { min-height:55px; }
 .member-name,.fund-heading { font-size:17px; font-weight:650; }
 .jersey { background:#f4f0ed; color:#625756; padding:1px 6px; border-radius:4px; font-size:13px; }
-.change-player,.text-action { margin-left:auto; font-size:14px; color:#761f32; font-weight:550; }
+.text-action { margin-left:auto; font-size:14px; color:#761f32; font-weight:550; }
 .finance-heading,.fund-heading,.preview-line { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .finance-heading { margin:18px 0 8px; font-size:17px; font-weight:650; }
 .fund-heading text+text { font-size:13px; color:#6b5b5b; font-weight:500; }
