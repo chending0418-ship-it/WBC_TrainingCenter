@@ -277,14 +277,14 @@ test('注册退回、重新提交和重复审核保持同一申请版本及预�
   const contact = { name: '林女士', phone: '13800000021' };
   const submit = (payload: object) => app.inject({ method: 'PUT', url, headers: parent, payload });
   const review = (payload: object) => app.inject({ method: 'POST', url: reviewUrl, headers: admin, payload });
-  const search = async (status: string) => (await app.inject({ url: '/api/admin/parents?q=0021&status=' + status, headers: admin })).json();
+  const search = async (status: string) => (await app.inject({ url: '/api/admin/parents?q=' + encodeURIComponent(child.name) + '&status=' + status, headers: admin })).json();
   assert.equal((await app.inject({ url: '/api/admin/registrations', headers: parent })).statusCode, 401);
   assert.equal((await app.inject({ method: 'PUT', url, payload: { child } })).statusCode, 401);
   assert.deepEqual((await app.inject({ url, headers: parent })).json(), { registration: null, draft: { child: null, contact: null } });
   assert.equal((await app.inject({ url: '/api/me/contact', method: 'PUT', headers: parent, payload: contact })).statusCode, 200);
   assert.deepEqual((await app.inject({ url, headers: parent })).json().draft.contact, contact);
   const directory = async (profile: string) => (await app.inject({
-    url: '/api/admin/parents?q=0021&profile=' + profile, headers: admin
+    url: '/api/admin/parents?profile=' + profile + (profile === 'missing' ? '' : '&q=007'), headers: admin
   })).json<{ id: string }[]>().map(row => row.id);
   assert.deepEqual(await directory('submitted'), []);
   assert.deepEqual(await directory('missing'), ['new-parent']);
@@ -308,7 +308,9 @@ test('注册退回、重新提交和重复审核保持同一申请版本及预�
   assert.equal((await review({ ...returned, reason: ' ' })).statusCode, 400);
   const firstReview = (await review(returned)).json<Registration>();
   assert.equal(firstReview.reason, returned.reason);
-  assert.deepEqual(await directory('submitted'), ['new-parent']);
+  assert.deepEqual(await directory('submitted'), []);
+  assert.deepEqual(await search(''), []);
+  assert.equal((await search('RETURNED'))[0].id, 'new-parent');
   assert.equal((await review(returned)).json().revision, firstReview.revision);
   assert.equal((await review({ decision: 'APPROVE', revision: pending.revision })).statusCode, 409);
   assert.equal((await submit({ ...draft, revision: pending.revision })).statusCode, 409);
@@ -568,7 +570,7 @@ test('两个管理端共用队员资料，保留原审核状态，冲突时不�
   assert.deepEqual(snapshots(),before);
 });
 
-test('管理员更正待审核或已退回的档案，旧审核页不可批准变更后的资料',async context=>{
+test('管理员能更正待审核的档案，退回后只读，旧审核页不能批准新资料',async context=>{
   const {app}=fixture(context), parent=await login(app,'new-parent'), admin=await adminSession(app);
   const child={name:'待审测试',birthMonth:'2018-01',gender:'MALE',jerseyNumber:''};
   const submit=await app.inject({method:'PUT',url:'/api/me/registration',headers:parent,payload:{child}});
@@ -581,7 +583,8 @@ test('管理员更正待审核或已退回的档案，旧审核页不可批准�
   const current=async()=>(await app.inject({url:'/api/me/registration',headers:parent})).json().registration;
   assert.equal((await current()).status,'PENDING');
   assert.equal((await review('RETURN',(await current()).revision)).statusCode,200);
-  assert.equal((await edit('更正后','二次更正')).statusCode,200);
+  assert.equal((await edit('更正后','二次更正')).json().code,'PLAYER_RETURNED');
+  assert.equal((await current()).child.name,'更正后');
   assert.equal((await current()).status,'RETURNED');
   assert.equal((await current()).reason,'请补充资料');
 });
