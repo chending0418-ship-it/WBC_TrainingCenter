@@ -30,7 +30,8 @@ const reports = {
       CASE e.source WHEN 'PASS' THEN '大团队训练年卡' WHEN 'LARGE' THEN '大团队训练' ELSE '精品小团课' END,
       nullif(e.year,0),round(-e.delta/60.0,4),e.reason,coalesce(s.title,b.title)
       FROM hour_entries e JOIN children c ON c.player_id=e.player_id LEFT JOIN bookings b ON b.id=e.booking_id
-      LEFT JOIN class_sessions s ON s.id=e.training_id WHERE e.delta<0 ORDER BY e.id DESC` }
+      LEFT JOIN class_sessions s ON s.id=e.training_id WHERE e.delta<0
+        AND NOT (e.kind='USE' AND EXISTS(SELECT 1 FROM hour_entries r WHERE r.original=e.id)) ORDER BY e.id DESC` }
 
 };
 

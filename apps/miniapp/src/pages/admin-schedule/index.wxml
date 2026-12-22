@@ -97,6 +97,7 @@
             <view wx:if="{{expandedId === item.id}}" class="agenda-details">
               <view wx:if="{{!item.editable || item.trainingPlan}}" class="agenda-note training-plan">训练计划 · {{item.trainingPlan || '未填写'}}</view>
               <view wx:if="{{!item.editable}}" class="agenda-note">已确认队员 · {{item.names || '暂无'}}</view>
+              <navigator wx:if="{{item.type === 'GROUP' && item.status === 'PUBLISHED' && item.bookedCount && !busy}}" class="button quiet conversion-entry" url="/pages/admin-conversion/index?id={{item.id}}">转换课型</navigator>
               <button wx:if="{{!item.editable && item.type === 'GROUP'}}" class="button quiet" data-id="{{item.id}}" data-action="copy" bindtap="editClass" disabled="{{busy}}">再来一课</button>
               <view wx:if="{{item.type === 'GROUP'}}" class="agenda-note">余 {{item.capacity - item.bookedCount}} 位</view>
               <view wx:if="{{item.editable}}" class="section-actions item-actions">

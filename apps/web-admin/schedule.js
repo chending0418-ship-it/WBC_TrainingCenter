@@ -30,8 +30,10 @@ export function classTable(classes, editDate, showDate = false) {
       ${details([['训练计划', row.trainingPlan || '未填写'], ['已确认队员', names?.length ? names : '暂无']])}
       ${!privateLesson ? link('再来一课', 'newClass', { date: row.date, copy: row.id }, 'wb outline') : ''}</details>` : row.trainingPlan ? html`${name}<details><summary>训练计划</summary><div class="plan-text">${row.trainingPlan}</div></details>` : name;
     return [...(showDate ? [monthDay(row.date) + ' ' + weekdays[weekday(row.date)]] : []), hours(row), html`${kindTag(row)} ${course}${editDate && !privateLesson ? html`<small class="entry-note">${feeLabel(row)}</small>` : ''}`, cell, row.venue,
-      privateLesson ? '1 / 1' : row.bookedCount + ' / ' + row.capacity, names?.length ? names : '暂无已确认队员', ...(editDate ? [Date.parse(row.startsAt) > Date.now()
-        ? html`<button type="button" class="txt" data-delete="${row.id}">删除课程</button>` : '—'] : [])];
+      privateLesson ? '1 / 1' : row.bookedCount + ' / ' + row.capacity, names?.length ? names : '暂无已确认队员', ...(editDate ? [html`<div class="conversion-actions">
+        ${!privateLesson && row.status==='PUBLISHED' && row.bookedCount ? link('转换课型','conversion',{id:row.id,date:row.date}) : ''}
+        ${!past ? html`<button type="button" class="txt" data-delete="${row.id}">删除课程</button>` : !row.bookedCount || privateLesson || row.status!=='PUBLISHED' ? '—' : ''}
+      </div>`] : [])];
   }), '当天暂无课程');
 }
 

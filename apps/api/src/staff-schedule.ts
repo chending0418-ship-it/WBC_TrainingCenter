@@ -215,8 +215,15 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
       }
       const originalDuration = (Date.parse(String(current.ends_at))-Date.parse(String(current.starts_at)))/60000;
       if (draft.chargeMinutes === undefined && draft.duration === originalDuration) draft = {...draft, points:Number(current.points)};
-      if(current.booked && (current.class_kind!==draft.classKind || Number(current.points)!==draft.points || originalDuration!==draft.duration || (current.class_kind==='LARGE' && venueDate(String(current.starts_at)).slice(0,4)!==draft.date.slice(0,4))))
-        throw new ApiError(409,'BOOKED_TERMS','已有预约，变更课型、课时费用、时长或年度请先取消原班次并重新排课');
+      if (current.booked && current.class_kind !== draft.classKind)
+        throw new ApiError(409,'BOOKED_TERMS','已有预约，请在排课管理中使用「转换课型」');
+      // A player may still be billed to the original annual entitlement after a transfer.
+      const crossesYear = venueDate(String(current.starts_at)).slice(0,4) !== draft.date.slice(0,4);
+      if (current.booked && (Number(current.points) !== draft.points || originalDuration !== draft.duration ||
+        (crossesYear && (current.class_kind==='LARGE' || db.prepare(
+          "SELECT 1 FROM bookings WHERE class_id=? AND status='CONFIRMED' AND hour_source IN ('PASS','LARGE')"
+        ).get(id)))))
+        throw new ApiError(409,'BOOKED_TERMS','已有预约，变更课时费用、时长或计费年度请先取消原班次并重新排课');
       const existingTypeId = current.course_type_id as string | null;
       const courseTypeId = draft.courseTypeId === undefined ? existingTypeId : draft.courseTypeId;
       validateCourseCapacity(courseTypeId, draft.capacity, coachIds.length, existingTypeId);

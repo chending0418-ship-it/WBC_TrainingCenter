@@ -8,7 +8,7 @@ test('Web 管理端静态资源可访问，生产数据需要独立管理员凭�
   const app = createApp(openDatabase(':memory:'), undefined, { demo: false, webAdminPassword: 'test-password' });
   context.after(() => app.close());
   for (const path of ['', '/', '/admin.css', '/icons/parents.svg', '/icons/coaches.svg',
-    '/app.js', '/coaches.js', '/admin-booking.js']) {
+    '/app.js', '/conversion.js', '/coaches.js', '/admin-booking.js']) {
     assert.equal((await app.inject(base + path)).statusCode, 200);
   }
   assert.equal((await app.inject(base + '/private-hours.js')).statusCode,404);

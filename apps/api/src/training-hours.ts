@@ -62,7 +62,7 @@ function bucket(db: DatabaseSync, player: string, source: HourSource, year: numb
     .prepare(
       `SELECT coalesce(sum(delta),0) AS remaining,
       coalesce(-sum(CASE WHEN kind IN ('USE','CANCEL') OR (kind='ADJUST' AND delta<0)
-        OR (kind='REVERSE' AND original IN (SELECT id FROM hour_entries WHERE player_id=? AND kind='ADJUST' AND delta<0))
+        OR (kind='REVERSE' AND original IN (SELECT id FROM hour_entries WHERE player_id=? AND ((kind='ADJUST' AND delta<0) OR kind='USE')))
         THEN delta ELSE 0 END),0) AS used
       FROM hour_entries WHERE player_id=? AND source=? AND (source<>'PASS' OR year=?)`
     )
@@ -71,7 +71,7 @@ function bucket(db: DatabaseSync, player: string, source: HourSource, year: numb
     db
       .prepare(
         `SELECT coalesce(sum(points),0) AS n FROM bookings WHERE player_id=? AND hour_source=? AND (hour_source<>'PASS' OR hour_year=?)
-    AND status='CONFIRMED' AND hour_settled=0 AND (cancel_request_id IS NOT NULL OR approval_pending=0 OR starts_at>?)`
+    AND status='CONFIRMED' AND hour_settled=0 AND hour_waived=0 AND (cancel_request_id IS NOT NULL OR approval_pending=0 OR starts_at>?)`
       )
       .get(player, source, year, now)?.n
   );
@@ -89,21 +89,21 @@ export function summaries(db: DatabaseSync, ids: string[], year: number, now: st
   for (const id of ids) result.set(id, { year, annual: false, passUsed: 0, large: empty(), small: empty() });
   if (!ids.length) return result;
   const keys = JSON.stringify(ids);
-  // A reversal offsets the original purchase or adjustment, never a new training charge.
+  // A reversal offsets the original category, including a settled lesson transferred to another source.
   const breakdown = withBreakdown ? `,
         sum(CASE WHEN coalesce(orig.kind,e.kind)='CREDIT' THEN e.delta ELSE 0 END) AS purchased,
-        -sum(CASE WHEN e.kind IN ('USE','CANCEL') THEN e.delta ELSE 0 END) AS charged` : '';
+        -sum(CASE WHEN coalesce(orig.kind,e.kind) IN ('USE','CANCEL') THEN e.delta ELSE 0 END) AS charged` : '';
   const rows = db
     .prepare(
       `WITH scope(id) AS (SELECT value FROM json_each(?)),
     amounts AS (
       SELECT e.player_id,e.source,sum(e.delta) AS remaining,
         -sum(CASE WHEN e.kind IN ('USE','CANCEL') OR (e.kind='ADJUST' AND e.delta<0)
-          OR (e.kind='REVERSE' AND orig.kind='ADJUST' AND orig.delta<0) THEN e.delta ELSE 0 END) AS used${breakdown}
+          OR (e.kind='REVERSE' AND orig.kind IN ('ADJUST','USE') AND orig.delta<0) THEN e.delta ELSE 0 END) AS used${breakdown}
       FROM scope JOIN hour_entries e ON e.player_id=scope.id LEFT JOIN hour_entries orig ON orig.id=e.original
       WHERE e.source<>'PASS' OR e.year=? GROUP BY e.player_id,e.source),
     holds AS (SELECT b.player_id,b.hour_source AS source,sum(b.points) AS held FROM scope JOIN bookings b ON b.player_id=scope.id
-      WHERE b.status='CONFIRMED' AND b.hour_settled=0 AND (b.hour_source<>'PASS' OR b.hour_year=?) AND (b.cancel_request_id IS NOT NULL OR b.approval_pending=0 OR b.starts_at>?)
+      WHERE b.status='CONFIRMED' AND b.hour_settled=0 AND b.hour_waived=0 AND (b.hour_source<>'PASS' OR b.hour_year=?) AND (b.cancel_request_id IS NOT NULL OR b.approval_pending=0 OR b.starts_at>?)
       GROUP BY b.player_id,b.hour_source),
     sources(source) AS (VALUES ('PASS'),('LARGE'),('SMALL'))
     SELECT scope.id,sources.source,a.remaining,a.used,h.held,ap.year AS annual
@@ -157,12 +157,13 @@ export function bookingEvent(
   kind: 'HOLD' | 'USE' | 'CANCEL' | 'RELEASE',
   delta: number,
   now: string,
-  actor: string | null = null
+  actor: string | null = null,
+  reason?: string
 ) {
   db.prepare(
-    `INSERT INTO hour_entries(player_id,source,year,kind,delta,minutes,reason,created_at,booking_id,operator)
-    SELECT player_id,hour_source,hour_year,?,?,points,title,?,id,? FROM bookings WHERE id=? AND hour_source IS NOT NULL`
-  ).run(kind, delta, now, actor, id);
+    `INSERT INTO hour_entries(player_id,source,year,kind,delta,minutes,reason,created_at,booking_id,operator,cycle)
+    SELECT player_id,hour_source,hour_year,?,?,points,coalesce(?,title),?,id,?,hour_cycle FROM bookings WHERE id=? AND hour_source IS NOT NULL AND hour_waived=0`
+  ).run(kind, delta, reason ?? null, now, actor, id);
 }
 export function settleDue(db: DatabaseSync, now: string) {
   const due =

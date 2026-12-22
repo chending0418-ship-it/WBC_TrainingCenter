@@ -1,9 +1,10 @@
+import { conversionInput, convertClass, previewConversion } from './class-conversion.ts';
 import { classKind,hoursPage,hoursSummary,summaries,postHours,trainingYear,passExists } from './training-hours.ts';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ClassDraft, ClassPlan, CourseType, ManagedBooking, ManagedUser } from '../../../packages/shared/contracts.js';
-import { ApiError, bookingStatus, templateAllowsBooking } from './booking.ts';
+import { ApiError, bookingPrice, bookingStatus, templateAllowsBooking } from './booking.ts';
 import type { bookingService } from './booking.ts';
 import { sessionRoster } from './class-coaches.ts';
 import { audit, transaction } from './database.ts';
@@ -293,6 +294,14 @@ export function registerStaffRoutes(
       return safeWrite(requiredText(body.requestKey), 'TEMPLATE_UPDATED', { id, plan, enabled },
         () => schedule.reviseTemplate(id, plan, enabled, actor(request), clock().toISOString()));
     });
+    routes.get('/class-sessions/:id/conversion', async request =>
+      previewConversion(db,requiredText(object(request.params).id),clock().toISOString()));
+    routes.post('/class-sessions/:id/conversion', async request => {
+      const id = requiredText(object(request.params).id), body = object(request.body);
+      const input = conversionInput(body), operator = actor(request);
+      return safeWrite(requiredText(body.requestKey),'CLASS_CONVERTED',{ id,operator,...input },
+        () => convertClass(db,id,input,operator,clock().toISOString()));
+    });
     routes.put('/class-sessions/:id', async (request, reply) => {
       const id = requiredText(object(request.params).id);
       const body = object(request.body);
@@ -388,8 +397,8 @@ export function registerStaffRoutes(
       const weekly = !pendingOnly && query.view === 'week';
       const start = weekly ? addDays(date, -((weekday(date) + 6) % 7)) : date;
       const rows = db.prepare(`
-        SELECT b.id, b.cancel_request_id AS cancelRequestId, b.last_denied_cancel_id AS deniedCancelId, b.type,b.hour_source AS source,b.hour_year AS hourYear, ${passExists('b.player_id',"CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)")} AS annual, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, b.points, b.player_id AS userId,
-          b.starts_at AS startsAt, b.ends_at AS endsAt, CASE WHEN b.status='CONFIRMED' THEN b.points ELSE b.refund_points END AS refundPoints, child.name AS childName,
+        SELECT b.id, b.cancel_request_id AS cancelRequestId, b.last_denied_cancel_id AS deniedCancelId, b.type,b.hour_source AS source,b.hour_year AS hourYear, ${passExists('b.player_id',"CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)")} AS annual, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, ${bookingPrice}, b.player_id AS userId,
+          b.starts_at AS startsAt, b.ends_at AS endsAt, child.name AS childName,
           EXISTS(SELECT 1 FROM audit_logs WHERE entity_id = b.id AND action = 'BOOKING_CREATED') AS staffCreated,
           EXISTS(SELECT 1 FROM audit_logs WHERE entity_id = b.id AND action = 'BOOKING_CANCELLED') AS staffCancelled
         FROM bookings b JOIN coaches c ON c.id = b.coach_id JOIN children child ON child.player_id = b.player_id

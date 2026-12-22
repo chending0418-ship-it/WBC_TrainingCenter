@@ -6,6 +6,9 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
   if (!writePath.startsWith(prefix) || !read.startsWith(prefix)) return false;
   const [write, id, field] = writePath.slice(prefix.length).split('/');
   const [resource, readId, readField] = read.slice(prefix.length).split('/');
+  if (readField === 'conversion' && ['accounts','bookings','schedule','class-sessions','parents'].includes(write)) return true;
+  if (write === 'class-sessions' && field === 'conversion')
+    return ['schedule','classes','bookings','overview','accounts','parents','exports','users'].includes(resource);
   switch (write) {
     case 'announcements': return resource === 'announcements';
     case 'course-types':

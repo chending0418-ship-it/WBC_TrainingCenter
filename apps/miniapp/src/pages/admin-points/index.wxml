@@ -18,7 +18,7 @@
       <view class="used-total">本年已用　<text>{{hr.h(summary.passUsed)}}</text> 小时</view>
       <view class="muted">{{year}} 年 1 月 1 日至 12 月 31 日</view>
     </view>
-    <view wx:if="{{!summary.annual || summary.large.remaining || summary.large.used}}" class="fund-card"><view class="fund-heading"><text>大团队训练课时包</text><text>用完为止</text></view>
+    <view wx:if="{{!summary.annual || summary.large.remaining || summary.large.held || summary.large.used}}" class="fund-card"><view class="fund-heading"><text>大团队训练课时包</text><text>用完为止</text></view>
       <template is="metrics" data="{{account:summary.large}}" /></view>
     <view class="finance-heading">精品小团课</view>
     <view class="fund-card"><view class="fund-heading"><text>精品小团课课时</text><text>用完为止</text></view>
@@ -44,10 +44,11 @@
     <view class="section-actions form-actions"><button class="button" loading="{{busy}}" disabled="{{busy}}" bindtap="save">{{original ? '确认撤销' : adjusting ? '确认调整' : mode===0 ? '确认开通' : '确认充值'}}</button></view>
     <view wx:if="{{!original}}" class="finance-heading">办理后</view>
     <view wx:if="{{!original}}" class="fund-card"><view class="preview-line"><text>办理队员</text><text>{{name}} {{jerseyNumber ? '#'+jerseyNumber : ''}}</text></view>
-      <view class="preview-line"><text>办理后</text><text>{{mode===0 ? year+' 年大团队训练全年畅用' : (mode===1 || mode===3 ? '大团队训练可约 '+hr.after(summary.large.available,amount) : '精品小团课可约 '+hr.after(summary.small.available,amount))+' 小时'}}</text></view></view>
+      <view class="preview-line"><text>办理后</text><text>{{mode===0 ? year+' 年大团队训练全年畅用' : (mode===1 || mode===3 ? '大团队训练 · '+hr.project(summary.large.available,amount) : '精品小团课 · '+hr.project(summary.small.available,amount))}}</text></view></view>
   </block>
 </view>
 <template name="metrics">
 <template is="hourBreakdown" data="{{detail:account.breakdown}}" />
-<view class="hour-metrics"><view><text>可预约</text><text class="metric-number">{{hr.h(account.available)}} 小时</text></view><view><text>预约占用</text><text class="metric-number">{{hr.h(account.held)}} 小时</text></view><view><text>已用</text><text class="metric-number">{{hr.h(account.used)}} 小时</text></view></view>
+<view class="hour-metrics"><view><text>{{account.available < 0 ? '欠课时' : '可预约'}}</text><text class="metric-number">{{hr.h(account.available < 0 ? -account.available : account.available)}} 小时</text></view><view><text>预约占用</text><text class="metric-number">{{hr.h(account.held)}} 小时</text></view><view><text>已用</text><text class="metric-number">{{hr.h(account.used)}} 小时</text></view></view>
+<view wx:if="{{account.available < 0}}" class="muted">同类课时充值后自动抵扣</view>
 <view class="muted">剩余 {{hr.h(account.remaining)}} 小时，含预约占用</view></template>

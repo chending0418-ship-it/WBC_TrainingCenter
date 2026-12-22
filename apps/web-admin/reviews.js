@@ -75,11 +75,12 @@ export async function bookings(ctx, byWeek = ctx.query.get('view') !== 'pending'
   const family = selected ? await ctx.api('/parents/'+encodeURIComponent(selected.userId)) : null;
   const statusLabel = row => row.cancelRequestId ? '取消待审核' : row.status === 'PENDING' && !row.canApprove ? '已过期' : bookingLabels[row.status];
   const list = selectableTable(['队员', '课程', '开课时间', '状态'], rows, selected,
-    row => [(row.source === 'SMALL' ? '精品小团课' : '大团队训练') + ' · ' + row.title, datetime(row.startsAt), stamp(statusLabel(row))], byWeek ? '本周暂无预约' : '暂无预约申请');
+    row => [((row.classKind || row.source) === 'SMALL' ? '精品小团课' : '大团队训练') + ' · ' + row.title, datetime(row.startsAt), stamp(statusLabel(row))], byWeek ? '本周暂无预约' : '暂无预约申请');
   const info = selected ? html`${details([
     ['课程', selected.title], ['开课时间', datetime(selected.startsAt) + '–' + time(selected.endsAt)],
     ['教练 / 训练场地', coach(selected.coachName) + ' · ' + selected.venue],
     ['队员资格', stamp(regLabels[family?.registrationStatus || 'UNREGISTERED'])],
+    ...(selected.classKind ? [['实际计费',selected.points ? { PASS:'大团队训练年卡', LARGE:'大团队训练', SMALL:'精品小团课' }[selected.source] : '本次免扣']] : []),
     [selected.canApprove ? '本次预留' : '课时费用', Number((selected.points/60).toFixed(2)) + ' 小时'], ['预约状态', stamp(statusLabel(selected))],
     ...(byWeek ? [['预约来源', selected.staffCreated ? '管理员代约' : '家长预约']] : [])
   ])}${selected.cancelRequestId ? decision('同意后释放名额和全部占用课时。','保留预约','同意取消') : selected.canApprove ? decision('结课时结算已占用的 ' + Number((selected.points/60).toFixed(2)) + ' 小时。', '拒绝申请', '确认预约')

@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { configureOperationLog } from './operation-log.ts';
+import { migrateConversions } from './conversion-schema.ts';
 import { migrateHours } from './training-hours.ts';
 import { migratePlayers } from './player-migration.ts';
 import { addDays, dateAt, venueDate } from './time.ts';
@@ -69,6 +70,7 @@ export function openDatabase(path: string): DatabaseSync {
       CREATE VIEW active_parent_players AS SELECT l.* FROM parent_players l JOIN active_players p ON p.id=l.player_id;
       PRAGMA user_version=27;`);
   });
+  migrateConversions(db);
   return db;
 }
 

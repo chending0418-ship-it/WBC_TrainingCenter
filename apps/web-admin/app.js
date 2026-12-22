@@ -2,6 +2,7 @@ import { html, href, link, title, box, empty, monthDay, datetime, addDays, monda
 import { exportsPage, roles } from './club.js';
 import { playerLinks } from './player-links.js';
 import { people, person, finance } from './people.js';
+import { conversion } from './conversion.js';
 import { schedule, newClass, classTable, classTemplates, classCoaches } from './schedule.js';
 import { coaches, editCoach } from './coaches.js';
 import { newBooking, bookingDay } from './admin-booking.js';
@@ -15,7 +16,7 @@ const menu = [
   ['registrations', '队员注册审核', 'types'], ['bookings', '预约管理', 'bookings'],
   ['playerLinks', '家长关联', 'parents'], ['roles', '用户管理', 'parents'], ['exportsPage', '信息导出', 'export'], ['announcements','公告管理','announcements']
 ];
-const pages = { announcements, playerLinks, exportsPage, roles, dashboard, people, person, finance, schedule, newClass, classTemplates, classCoaches,
+const pages = { conversion, announcements, playerLinks, exportsPage, roles, dashboard, people, person, finance, schedule, newClass, classTemplates, classCoaches,
   coaches, editCoach, registrations, bookings, newBooking, bookingDay };
 const workspace = document.querySelector('#workspace');
 const identity = document.querySelector('.admin-label');
@@ -97,7 +98,8 @@ function invalidateAfterWrite(path, data) {
   for (const key of reads.keys()) {
     const [name, readId] = key.split('?')[0].slice(1).split('/');
     let affected;
-    if (resource === 'coaches' && id === 'order') affected = (name === 'coaches' && !readId) || name === 'context';
+    if (key.endsWith('/conversion')) affected = ['accounts','bookings','schedule','class-sessions','parents'].includes(resource);
+    else if (resource === 'coaches' && id === 'order') affected = (name === 'coaches' && !readId) || name === 'context';
     else if (resource === 'coaches') affected = (name==='coaches' && (!readId || readId===id)) ||
       ['context','exports','schedule','classes','class-templates','bookings','overview','account-roles'].includes(name);
     else if (resource === 'bookings') affected = ['bookings','overview','accounts','parents','exports','classes','schedule','users'].includes(name);
@@ -232,7 +234,7 @@ async function render() {
   if (!token) return login();
   const [requested, query] = location.hash.slice(1).split('?');
   const page = Object.hasOwn(pages, requested) ? requested : 'dashboard';
-  const section = ({ person: 'people', finance: 'people', newClass: 'schedule', classTemplates: 'schedule', classCoaches: 'schedule',
+  const section = ({ person: 'people', finance: 'people', newClass: 'schedule', classTemplates: 'schedule', classCoaches: 'schedule', conversion: 'schedule',
     editCoach: 'coaches', newBooking: 'bookings', bookingDay: 'bookings' })[page] || page;
   const sectionName = menu.find(([id]) => id === section)[1];
   identity.hidden = false;
@@ -286,7 +288,7 @@ async function render() {
       catch (error) {
         if (active()) {
           notice(error.message);
-          if (['PLAYER_RETURNED', 'PLAYER_PROFILE_CHANGED', 'COACH_ORDER_CHANGED', 'SCHEDULE_CHANGED', 'REGISTRATION_CHANGED', 'ALREADY_PROCESSED', 'ALREADY_CANCELLED', 'TOO_LATE', 'ALREADY_REVERSED'].includes(error.code)) {
+          if (['CONVERSION_CHANGED','PLAYER_RETURNED', 'PLAYER_PROFILE_CHANGED', 'COACH_ORDER_CHANGED', 'SCHEDULE_CHANGED', 'REGISTRATION_CHANGED', 'ALREADY_PROCESSED', 'ALREADY_CANCELLED', 'TOO_LATE', 'ALREADY_REVERSED'].includes(error.code)) {
             render();
           }
         }

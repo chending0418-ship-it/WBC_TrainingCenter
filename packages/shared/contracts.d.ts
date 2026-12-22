@@ -325,3 +325,33 @@ export interface HoursSummary { year:number; annual:boolean; passUsed:number; la
 export interface HourEntry { id:number; kind:string; source:HourSource; year:number; delta:number; minutes:number; reason:string; createdAt:string;
   reversedBy:number|null; trainingTitle:string|null; trainingStart:string|null }
 export interface HourAccount extends HoursSummary { currentAnnual:number; entries:HourEntry[]; next:number|null }
+
+/** The server prices one class, including pending seats. Amounts are integer minutes. */
+export interface ConversionSeat {
+  previous: 'DEBT' | 'KEEP' | 'WAIVE' | 'TRANSFER' | 'UNCHANGED' | null;
+  previousDebt: number;
+  bookingId: string;
+  name: string;
+  jersey: string | null;
+  state: 'PENDING' | 'CANCELLING' | 'HELD' | 'SETTLED';
+  source: HourSource;
+  waived: boolean;
+  target: HourSource;
+  available: number | null;
+  shortage: number;
+  unchanged: boolean;
+}
+export interface ConversionPreview {
+  id: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  from: ClassKind;
+  to: ClassKind;
+  minutes: number;
+  phase: 'BEFORE' | 'DURING' | 'AFTER';
+  seats: ConversionSeat[];
+  revision: string;
+  last: null | { createdAt: string; reason: string; from: ClassKind; to: ClassKind; actor: string;
+    debts: number; waived: number; kept: number };
+}

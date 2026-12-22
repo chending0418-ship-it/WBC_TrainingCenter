@@ -628,3 +628,16 @@ dialog .w-field { margin-top: 16px; }
 .jersey-sort:hover { text-decoration: underline; }
 .jersey-sort:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
 .directory-pages { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 15px; }
+
+.conversion-actions { display:grid; justify-items:start; white-space:nowrap; }
+.conversion-intro { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:18px; }
+.conversion-intro p, .conversion-log, .conversion .form-pad p { color:var(--muted); font-size:14px; }
+.conversion-intro strong, .conversion-short { color:var(--wine); }
+.conversion-intro strong { font-size:19px; }
+.conversion-short { font-size:14px; font-weight:600; }
+.conversion-log { margin-bottom:16px; overflow-wrap:anywhere; }
+.conversion-log summary { cursor:pointer; }
+.conversion .form-pad { display:grid; gap:16px; }
+.conversion .buttons { justify-content:flex-end; flex-wrap:wrap; }
+.conversion .w-select { width:auto; min-width:150px; }
+.conversion input[type=checkbox] { margin:0 8px 0 0; vertical-align:middle; accent-color:var(--wine); width:17px; height:17px; }
