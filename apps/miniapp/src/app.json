@@ -17,6 +17,7 @@
     "pages/admin/index",
     "pages/admin-registrations/index",
     "pages/admin-schedule/index",
+    "pages/admin-conversion/index",
     "pages/admin-coaches/index",
     "pages/admin-parents/index",
     "pages/admin-player-edit/index",

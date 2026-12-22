@@ -46,6 +46,7 @@
         <view class="row-line"><view class="row-name">{{item.childName}}<image wx:if="{{item.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" /> · {{item.title}}</view><text class="booking-status">{{item.statusLabel}}</text></view>
         <view>{{hr.source(item.classKind || item.source)}} · {{item.hours}} · {{item.coachLabel}}</view>
         <view class="muted">{{item.venue}} · {{hr.h(item.points)}} 小时</view>
+        <view wx:if="{{item.classKind}}" class="muted">实际计费 · {{item.points ? hr.source(item.source) : '本次免扣'}}</view>
         <view class="muted">{{item.staffCreated ? '管理员代约' : '家长预约'}}{{item.staffCancelled ? ' · 管理员取消' : ''}}</view>
         <label wx:if="{{item.canApprove && item.type === 'PRIVATE'}}" class="form-field">训练场地<input class="field" maxlength="100" placeholder="例如 3 号道" data-id="{{item.id}}" value="{{venues[item.id]}}" bindinput="inputVenue" disabled="{{busy}}"/></label>
         <view wx:if="{{item.cancelRequestId}}" class="section-actions item-actions">

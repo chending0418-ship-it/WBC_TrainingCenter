@@ -25,3 +25,12 @@ test('审核结果使对应队员的课时操作权限和名单失效，不影�
   assert.ok(staffReadAffected(write,'/api/admin/parents?profile=submitted&page=2'));
   assert.equal(staffReadAffected(write,'/api/admin/accounts/p2?year=2027'),false);
 });
+
+test('转课后刷新课表、预约、课时和导出，充值后重新核对预览',()=>{
+  const path='/api/admin/class-sessions/lesson/conversion';
+  for (const read of ['classes?date=2026-12-23','schedule','bookings','accounts/p','parents/p','exports','overview'])
+    assert.ok(staffReadAffected(path,'/api/admin/'+read));
+  assert.ok(staffReadAffected('/api/admin/accounts/p/ledger',path));
+  assert.ok(staffReadAffected('/api/admin/bookings',path));
+  assert.equal(staffReadAffected(path,'/api/admin/coaches'),false);
+});

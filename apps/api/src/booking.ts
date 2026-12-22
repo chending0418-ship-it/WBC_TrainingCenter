@@ -43,9 +43,16 @@ export const bookingStatus = `
 export const cancellationLeadMs = 24 * 60 * 60 * 1000;
 
 const privateBookingAccess = "(b.type<>'PRIVATE' OR b.booked_by IS NULL OR b.booked_by=?)";
+// A retained billing source can differ from the converted class. Keep old clients' source
+// labels for ordinary bookings and expose the actual class after a conversion.
+export const bookingPrice = `
+  CASE WHEN b.status='CONFIRMED' AND EXISTS(SELECT 1 FROM conversion_seats cs WHERE cs.booking_id=b.id)
+    THEN (SELECT class_kind FROM class_sessions WHERE id=b.class_id) END AS classKind,
+  CASE WHEN b.hour_waived=1 THEN 0 ELSE b.points END AS points,
+  CASE WHEN b.hour_waived=1 THEN 0 WHEN b.status='CONFIRMED' THEN b.points ELSE b.refund_points END AS refundPoints`;
 const bookingFields = `
-  b.id, b.cancel_request_id AS cancelRequestId, b.last_denied_cancel_id AS deniedCancelId, b.type, b.hour_source AS source,b.hour_year AS hourYear, ${passExists('b.player_id', "CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)")} AS annual, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, b.points,
-  b.starts_at AS startsAt, b.ends_at AS endsAt, CASE WHEN b.status='CONFIRMED' THEN b.points ELSE b.refund_points END AS refundPoints
+  b.id, b.cancel_request_id AS cancelRequestId, b.last_denied_cancel_id AS deniedCancelId, b.type, b.hour_source AS source,b.hour_year AS hourYear, ${passExists('b.player_id', "CAST(strftime('%Y',b.starts_at,'+8 hours') AS INTEGER)")} AS annual, ${bookingStatus} AS status, b.title, COALESCE(b.group_coach_names, c.name) AS coachName, b.venue, ${bookingPrice},
+  b.starts_at AS startsAt, b.ends_at AS endsAt
 `;
 
 type ClassRow = Omit<Course, 'bookedByMe'> & { mine: number };

@@ -7,13 +7,14 @@ const directoryChoices = [['submitted', '已提交队员资料'], ['missing', '�
 const nameOf = family => family.childName || '未填写队员资料';
 const stateOf = family => regLabels[family.registrationStatus || 'UNREGISTERED'];
 const h = minutes => Number(((minutes || 0)/60).toFixed(2));
+const availableLabel = bucket => (bucket.available<0?'欠 ':'')+h(Math.abs(bucket.available))+' 小时';
 const sourceLabel = {PASS:'大团队训练年卡',LARGE:'大团队训练',SMALL:'精品小团课'};
 const kindLabel = {OPEN:'开通年卡',CREDIT:'购买课时',ADJUST:'调整课时',REVERSE:'撤销',HOLD:'预约占用',RELEASE:'释放占用',USE:'训练结算',CANCEL:'取消扣时'};
 function balances(person) {
   const a=person.hours || person;
   return html`<div class="form-pad">${table(['权益','可预约','已用','已占用','剩余'],[
     ...(a.annual?[[a.year+' 大团队训练年卡','全年畅用',h(a.passUsed)+' 小时','—','—']]:[]),
-    ...[['大团队训练课时包',a.large],['精品小团课',a.small]].map(([label,b])=>[label,...[b.available,b.used,b.held,b.remaining].map(n=>h(n)+' 小时')])])}</div>`;
+    ...[['大团队训练课时包',a.large],['精品小团课',a.small]].map(([label,b])=>[label,availableLabel(b),...[b.used,b.held,b.remaining].map(n=>h(n)+' 小时')])])}</div>`;
 }
 
 function directoryParams(ctx) {
@@ -58,7 +59,7 @@ export async function people(ctx) {
     history.replaceState(null, '', href('people', params));
     const contents = rows.map(family => [
       html`<b>${missing ? '未提交队员资料' : nameOf(family)}${annualBadge(family.hours?.annual)}</b>`, ...(missing ? [] : [family.jerseyNumber || '—']), family.child ? (family.child.birthMonth || '—') + ' · ' + gender(family.child.gender) : '—',
-      phoneTail(family.contact), stamp(stateOf(family)), family.hours.annual?'全年畅用':h(family.hours.large.available)+' 小时', h(family.hours.small.available)+' 小时',
+      phoneTail(family.contact), stamp(stateOf(family)), family.hours.annual && family.hours.large.available>=0?'全年畅用':availableLabel(family.hours.large), availableLabel(family.hours.small),
       family.child ? html`<div class="coach-row-actions">
         ${family.registrationStatus === 'RETURNED' ? link('查看课时','finance',{id:family.id,...params}) : html`
           ${link('编辑资料', 'person', { id: family.id, ...params })}
@@ -206,7 +207,8 @@ function hourPack(label, term, bucket) {
   return html`<div class="hour-pack"><div class="pack-title"><b>${label}</b><small>${term}</small></div>
     ${d ? html`<small class="entry-note">购入 ${h(d.purchased)} 小时${d.added ? '，手动增加 '+h(d.added)+' 小时' : ''}</small>` : ''}
     ${d?.deducted ? html`<small class="entry-note">已用含课程扣费 ${h(d.charged)} 小时、手动扣减 ${h(d.deducted)} 小时</small>` : ''}
-    <div class="pack-metrics">${[['可预约',bucket.available],['预约占用',bucket.held],['已用',bucket.used]].map(([title,n]) =>
+    ${bucket.available < 0 ? html`<small class="entry-note conversion-short">同类课时充值后自动抵扣</small>` : ''}
+    <div class="pack-metrics">${[bucket.available<0 ? ['欠课时',-bucket.available] : ['可预约',bucket.available],['预约占用',bucket.held],['已用',bucket.used]].map(([title,n]) =>
       html`<div><small>${title}</small><b>${h(n)} <small>小时</small></b></div>`)}</div>
     <small>剩余 ${h(bucket.remaining)} 小时，含预约占用</small></div>`;
 }
@@ -247,7 +249,7 @@ export async function finance(ctx) {
       !readOnly && ['CREDIT','OPEN','ADJUST'].includes(e.kind)&&!e.reversedBy?html`<button class="txt" data-undo="${e.id}">撤销</button>`:e.reversedBy?'已撤销':'—']);
     const passCard = account.annual ? html`<div class="hour-pack pass-pack"><b>${year} 大团队训练年卡</b><div class="pack-title"><strong>${year>todayYear?'待生效':year<todayYear?'已到期':'全年畅用'}</strong>
       <span>本年已用 ${h(account.passUsed)} 小时</span></div><small>${year} 年 1 月 1 日至 12 月 31 日</small></div>` : '';
-    const large = !account.annual || account.large.remaining || account.large.used
+    const large = !account.annual || account.large.remaining || account.large.held || account.large.used
       ? hourPack('大团队训练课时包','用完为止',account.large) : '';
     const actions = readOnly ? '' : buttons(link('开通年卡','finance',{...home,mode:'PASS'},'wb outline'),
       link('充值 / 调整','finance',{...home,mode:'LARGE'},'wb'));
@@ -288,8 +290,11 @@ export async function finance(ctx) {
   f.operation.onchange = () => ctx.navigate('finance',{...home,mode:f.operation.value});
   function update() {
     if (adjusting) root.querySelector('#training').hidden = !(Number(f.amount.value)<0);
+    const before = (small?account.small:account.large).available;
+    const amount = Math.round(Number(f.amount?.value||0)*60), after = before + amount;
+    const offset = before<0 && amount>0 ? '抵扣 '+h(Math.min(-before,amount))+' 小时，' : '';
     root.querySelector('#projected').textContent = pass ? year+' 年大团队训练全年畅用' :
-      (small?'精品小团课':'大团队训练')+'可约 '+h((small?account.small:account.large).available+Math.round(Number(f.amount.value||0)*60))+' 小时';
+      (small?'精品小团课':'大团队训练')+' · '+offset+(after<0?'仍欠 ':'可约 ')+h(Math.abs(after))+' 小时';
   }
   if (f.amount) { f.amount.step='any'; f.amount.oninput=f.amount.onchange=update; }
   update();

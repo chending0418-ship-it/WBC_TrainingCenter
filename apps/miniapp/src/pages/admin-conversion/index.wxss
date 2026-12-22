@@ -1,0 +1,8 @@
+.transfer { color:#761f32; font-size:19px; font-weight:650; margin:16px 0 6px; }
+.note,.last,.confirm { font-size:14px; line-height:1.6; overflow-wrap:anywhere; }
+.last { padding:12px 0; border-bottom:1rpx solid #ded5d2; }
+.short { color:#761f32; font-weight:600; }
+.lesson-card { margin-top:12px; }
+.lesson-card .picker { margin:10px 0 0; }
+.confirm { display:flex; align-items:flex-start; margin:12px 0; }
+.button { margin-top:12px; }

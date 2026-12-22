@@ -1,0 +1,34 @@
+<wxs src="../../lib/hours.wxs" module="hr" />
+<view class="page-shell">
+  <view wx:if="{{loading}}" class="muted">正在核对预约和课时…</view>
+  <block wx:if="{{info}}">
+    <view class="page-title">{{info.preview.title}}</view>
+    <view class="muted">{{info.when}}</view>
+    <view class="transfer">{{labels[info.preview.from]}} → {{labels[info.preview.to]}}</view>
+    <view class="note">保留全部 {{info.rows.length}} 个名额，每人 {{hr.h(info.preview.minutes)}} 小时。仅转换本次课，已扣课时先冲正再结算。</view>
+    <view wx:if="{{info.preview.last}}" class="muted last">上次转换 · {{info.lastTime}} · {{info.preview.last.actor === 'web-admin' ? 'Web' : '小程序'}}俱乐部管理员
+      <view>{{labels[info.preview.last.from]}} → {{labels[info.preview.last.to]}} · {{info.preview.last.reason}}</view>
+      <view>欠课 {{info.preview.last.debts}} 人，免扣 {{info.preview.last.waived}} 人，保留原计费 {{info.preview.last.kept}} 人</view>
+    </view>
+    <view wx:if="{{!info.rows.length}}" class="message">没有需要转换的预约</view>
+    <view class="lesson-card" wx:for="{{info.rows}}" wx:key="id">
+      <view class="row-line"><text class="row-name">{{item.name}}</text><text class="{{item.shortage ? 'short' : 'muted'}}">{{item.result}}</text></view>
+      <view wx:if="{{item.history}}" class="muted">{{item.history}}</view>
+      <view class="note">{{item.old}} · {{item.status}}</view>
+      <view class="note">转入{{item.target}} · {{item.balance}}</view>
+      <picker wx:if="{{item.shortage}}" range="{{options}}" data-index="{{index}}" bindchange="select" disabled="{{busy}}" value="{{info.values[index]==='D'?1:info.values[index]==='W'?2:info.values[index]==='K'?3:0}}">
+        <view class="picker"><text>处理方式</text><text>{{info.values[index]==='D'?options[1]:info.values[index]==='W'?options[2]:info.values[index]==='K'?options[3]:options[0]}}　›</text></view>
+      </picker>
+    </view>
+    <block wx:if="{{info.rows.length}}">
+      <label class="form-field">转换原因<input class="field" maxlength="100" placeholder="例如，人数不足，合并训练" value="{{reason}}" bindinput="reason" disabled="{{busy}}" /></label>
+      <checkbox-group bindchange="check">
+        <label wx:if="{{info.debts}}" class="confirm"><checkbox color="#761F32" value="debt" checked="{{confirmDebt}}" disabled="{{busy}}" />我确认 {{info.debts}} 人新增欠课 {{info.amount}}，后续充值同类课时将自动抵扣。</label>
+        <label wx:if="{{info.kept}}" class="confirm"><checkbox color="#761F32" value="keep" checked="{{confirmKeep}}" disabled="{{busy}}" />已征得对应家长同意，保留原计费。</label>
+      </checkbox-group>
+      <view class="muted">{{info.left ? '还有 '+info.left+' 人待选择' : '欠课 '+info.debts+' 人 · 免扣 '+info.waived+' 人 · 保留原计费 '+info.kept+' 人'}}</view>
+      <button class="button" bindtap="submit" loading="{{busy}}" disabled="{{busy || !reason || info.left || (info.debts && !confirmDebt) || (info.kept && !confirmKeep)}}">核对并转换</button>
+    </block>
+  </block>
+  <view wx:if="{{error}}" class="form-error">{{error}}<button wx:if="{{!info}}" class="button quiet" bindtap="load">重试</button></view>
+</view>
