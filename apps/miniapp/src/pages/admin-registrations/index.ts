@@ -22,7 +22,7 @@ function groupByDate(registrations: Registration[], processed: boolean) {
 Page({
   data: {
     authorized: false, loading: true, busy: false, error: '', saveError: '',
-    next: null as string | null, processed: false, pendingCount: 0, groups: [] as ReturnType<typeof groupByDate>,
+    next: null as string | null, processed: false, pendingCount: 0, filters: ['待审核', '已处理'], groups: [] as ReturnType<typeof groupByDate>,
     selected: null as ReviewRow | null, returning: false, reason: ''
   },
   requestNumber: 0,
@@ -62,8 +62,8 @@ Page({
     finally { if (request === this.requestNumber) this.setData({ loading: false }); }
   },
   more() { if (this.data.next && !this.data.loading) void this.refresh(true); },
-  tab(event: WechatMiniprogram.TouchEvent) {
-    const processed = event.currentTarget.dataset.view === 'processed';
+  tab(event: WechatMiniprogram.PickerChange) {
+    const processed = Number(event.detail.value) === 1;
     if (processed === this.data.processed) return;
     this.setData({ processed, selected: null });
     void this.refresh();

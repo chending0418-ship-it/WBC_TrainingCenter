@@ -33,6 +33,8 @@ def backup_database(source: Path, directory: Path) -> Path:
                 tables.extend(["operation_events", "business_changes", "change_origins", "hour_trace"])
             if schema >= 28:
                 tables.extend(["class_conversions", "conversion_seats"])
+            if schema >= 29:
+                tables.append("course_shares")
             for table in tables:
                 check.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
 

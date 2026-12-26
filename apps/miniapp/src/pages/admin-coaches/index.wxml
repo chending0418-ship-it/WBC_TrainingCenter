@@ -1,6 +1,6 @@
 <view wx:if="{{authorized}}" class="page-shell">
   <view class="{{!editor && !loading && !error ? 'screen-heading' : ''}}">
-    <text class="page-title" role="heading" aria-level="1">{{editor ? (editor.id ? '编辑教练' : '新增教练') : sorting ? '调整展示顺序' : '教练管理'}}</text>
+    <text class="page-title" role="heading" aria-level="1">{{editor ? (editor.id ? '编辑教练' : '新增教练') : sorting ? '调整展示顺序' : '教练'}}</text>
     <button wx:if="{{!editor && !sorting && !loading && !error}}" class="button row-action" bindtap="edit" disabled="{{busy}}" hover-class="press">新增教练</button>
   </view>
   <form wx:if="{{editor}}" class="lesson-card" bindsubmit="save">

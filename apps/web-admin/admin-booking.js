@@ -54,7 +54,7 @@ export async function newBooking(ctx) {
     ${field('开课日期', 'date', date, { type: 'date', min: today, max: lastDate })}</div>
     ${select('可约课程或时段', 'choice', [], '')}
     ${buttons(html`<button type="submit" class="wb" disabled>核对代约</button>`)}</form>`;
-  const root = ctx.show(html`${title('管理员代约', link('返回预约管理', 'bookingDay', { date }))}
+  const root = ctx.show(html`${title('管理员代约', link('返回预约', 'bookingDay', { date }))}
     <div class="split finance">${box('选择队员', familyForm)}${box('选择课程', bookingForm)}</div>`);
   if (!root) return;
   const form = root.querySelector('form');

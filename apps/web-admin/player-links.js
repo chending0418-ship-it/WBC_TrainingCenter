@@ -1,4 +1,4 @@
-import { box, buttons, confirmAction, field, filter, html, link, select, stamp, submit, table, title } from './ui.js';
+import { box, buttons, confirmAction, field, filter, html, link, select, stamp, submit, table, rosterHeading, title } from './ui.js';
 
 const states = [['PENDING','待审核'],['APPROVED','已关联'],['RETURNED','已退回'],['REMOVED','已解除']];
 
@@ -51,7 +51,7 @@ export async function playerLinks(ctx) {
     ? html`<button type="button" class="txt" data-index="${index}" data-state="APPROVED">通过</button>
       <button type="button" class="txt" data-index="${index}" data-state="RETURNED">退回</button>`
     : row.status === 'APPROVED' ? html`<button type="button" class="txt" data-index="${index}" data-state="REMOVED">解除关联</button>` : '';
-  const root = ctx.show(html`${title('家长关联',link('＋ 新增关联','playerLinks',{ new: '1' },'wb'))}
+  const root = ctx.show(html`${rosterHeading('playerLinks',link('＋ 新增关联','playerLinks',{ new: '1' },'wb'))}
     <form class="tool-row link-filter" role="search"><label class="web-search"><i aria-hidden="true"></i><input name="q" type="search"
       value="${query}" maxlength="100" placeholder="队员、家长姓名或微信昵称" aria-label="查询关联"></label>
     ${filter('关联状态','status',states,state[0])}${submit('查询')}</form>

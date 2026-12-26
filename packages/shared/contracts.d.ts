@@ -355,3 +355,13 @@ export interface ConversionPreview {
   last: null | { createdAt: string; reason: string; from: ClassKind; to: ClassKind; actor: string;
     debts: number; waived: number; kept: number };
 }
+
+export type CreatedClasses = { count: number; created?: { id: string; startsAt: string }[] };
+export type SharedCourse = Required<PublicCourse> & { trainingPlan?: string; points?: number };
+export type CourseCard = {
+  key: string; activityId: string; currentWeek: boolean; course: SharedCourse;
+};
+export type CourseLanding = {
+  state: 'CLOSED' | 'STARTED' | 'FULL' | 'OPEN' | 'RESTRICTED' | 'BOOKED';
+  member: boolean; changed?: boolean; course?: SharedCourse;
+};

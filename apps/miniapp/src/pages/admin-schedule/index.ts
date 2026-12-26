@@ -2,10 +2,10 @@ import { adjacentWeek, goToAgendaDay, weekAgenda } from '../../lib/week-agenda';
 import { coachLabel } from '../../lib/coach-avatar';
 import { assignedCoachIds, changeClassCoaches, classCoachEditor } from '../../lib/class-coaches';
 import { allowPage, hasFreshRead } from '../../lib/session';
-import type { ClassDraft, ClassStatus, Coach, CoachHours, ManagedLesson, ManagedTemplate } from '../../../../../packages/shared/contracts.js';
+import type { CreatedClasses, ClassDraft, ClassStatus, Coach, CoachHours, ManagedLesson, ManagedTemplate } from '../../../../../packages/shared/contracts.js';
 import { errorMessage } from '../../lib/client';
 import { addDays, mondayOfWeek } from '../../lib/private-availability';
-import { timeRange } from '../../lib/display';
+import { datetime, localTimestamp, timeRange } from '../../lib/display';
 import { confirmAction, dayOfWeek, minuteString, parseMinutes, staffApi, staffContext, staffWrite, weekdays } from '../../lib/staff';
 
 type ClassRow = ManagedLesson & { timeLabel: string; coachLabel: string; names: string; editable: boolean };
@@ -24,6 +24,7 @@ Page({
     kindLabels:['大团队训练','精品小团课'],
     authorized: false,
     mode: 'classes',
+    saved: [] as { id: string; label: string }[],
     date: '', today: '', lastDate: '', dayLabel: '',
     loading: true, loadError: '', saveError: '', busy: false,
     coaches: [] as Coach[], coachIndex: 0,
@@ -95,7 +96,7 @@ Page({
   changeMode(event: WechatMiniprogram.TouchEvent) {
     const mode = String(event.currentTarget.dataset.mode);
     if (this.data.busy || this.data.mode === mode) return;
-    this.setData({ mode, saveError: '', blocking: false, editingWeekday: -1 });
+    this.setData({ mode, saved: [], saveError: '', blocking: false, editingWeekday: -1 });
     void this.refresh();
   },
   changeWeek(event: WechatMiniprogram.TouchEvent) {
@@ -103,7 +104,7 @@ Page({
     if (busy || !date) return;
     const next = adjacentWeek(date, Number(event.currentTarget.dataset.step), today, lastDate);
     if (!next) return;
-    this.setData({ date: next, expandedId: '', saveError: '' });
+    this.setData({ date: next, saved: [], expandedId: '', saveError: '' });
     void this.refresh();
   },
   jumpDay(event: WechatMiniprogram.TouchEvent) {
@@ -156,7 +157,7 @@ Page({
     const row = this.data.templates.find(item => item.id === event.currentTarget.dataset.id);
     if (!row || this.data.busy) return;
     const action = row.enabled ? '停用模板' : '启用模板';
-    this.setData({ busy: true, saveError: '' });
+    this.setData({ busy: true, saveError: '', saved: [] });
     try {
       if (!await confirmAction(action + '？', row.enabled ? '移除未来未被预约的自动班次。已预约和单独调整的班次保留。' :
         '从未来日期开始生成班次。', action)) return;
@@ -236,10 +237,22 @@ Page({
     const index = Number(event.currentTarget.dataset.index);
     this.setData({ ['days[' + index + '].active']: !this.data.days[index].active });
   },
+  chooseShare(event: WechatMiniprogram.PickerChange) {
+    const row = this.data.saved[Number(event.detail.value)];
+    if (row && !this.data.busy) this.preview(row.id);
+  },
+  shareClass(event: WechatMiniprogram.TouchEvent) {
+    if (!this.data.busy) this.preview(String(event.currentTarget.dataset.id));
+  },
+  preview(id: string) {
+    if (!allowPage('ADMIN')) return;
+    this.setData({ saved: [] });
+    wx.navigateTo({ url: '/pages/admin-share/index?id=' + encodeURIComponent(id) });
+  },
   async saveClass() {
     const editor = this.data.editor;
     if (this.data.busy || !editor) return;
-    this.setData({ busy: true, saveError: '' });
+    this.setData({ busy: true, saveError: '', saved: [] });
     try {
       const [coachId] = editor.coachIds;
       if (!coachId) throw new Error('请至少选择一位课程教练。');
@@ -269,6 +282,8 @@ Page({
         duration, capacity,classKind:editor.classKind, points: chargeMinutes
       };
       let message = '班次已保存';
+      let date = editor.date < this.data.today ? this.data.today : editor.date;
+      let saved: { id: string; label: string }[] = [];
       if (editor.template) {
         await staffWrite('/class-templates/' + editor.id, { ...draft, startMinutes, weekdays: days, enabled: editor.template.enabled },
           undefined, 'PUT');
@@ -276,12 +291,16 @@ Page({
       } else if (editor.id) {
         await staffApi('/class-sessions/' + editor.id, 'PUT', { ...draft, status: editor.status });
       } else {
-        const result = await staffWrite<{ count: number }>('/classes', { ...draft, startMinutes, weekdays: editor.repeat ? days : [] });
+        const result = await staffWrite<CreatedClasses>('/classes', { ...draft, startMinutes, weekdays: editor.repeat ? days : [] });
         message = '已排 ' + result.count + ' 个班次';
+        const rows = result.created ?? [];
+        saved = rows.map(row => ({ id: row.id, label: datetime(row.startsAt) + ' · ' + editor.title }));
+        if (rows.length) date = localTimestamp(rows[0].startsAt).slice(0, 10);
       }
-      this.setData({ editor: null, date: editor.date < this.data.today ? this.data.today : editor.date });
+      this.setData({ editor: null, date, mode: saved.length ? 'classes' : this.data.mode, saved, expandedId: saved.length === 1 ? saved[0].id : '' });
       await this.refresh();
-      wx.showToast({ title: message, icon: 'none' });
+      if (!saved.length) wx.showToast({ title: message, icon: 'none' });
+      else wx.pageScrollTo({ scrollTop: 0, duration: 0 });
     } catch (error) {
       this.setData({ saveError: error instanceof Error ? error.message : errorMessage(error) });
     } finally {
@@ -293,13 +312,13 @@ Page({
     const row = this.data.groups.flatMap(day => day.lessons).find(item => item.id === id);
     if (this.data.busy || !row || Date.parse(row.startsAt) <= Date.now()) return;
     const bookedCount = row.type === 'PRIVATE' ? 1 : row.bookedCount;
-    this.setData({ busy: true, saveError: '' });
+    this.setData({ busy: true, saveError: '', saved: [] });
     try {
       const message = row.title + ' · ' + row.date + ' ' + row.timeLabel + '。将取消 ' + bookedCount + ' 笔预约，已占课时全部释放。';
       if (!await confirmAction('删除这节课？', message, '删除课程')) return;
       await staffApi('/schedule/' + row.type + '/' + row.id, 'DELETE', { startsAt: row.startsAt, bookedCount });
       wx.showToast({ title: '课程已删除', icon: 'none' });
-      this.setData({ expandedId: '' });
+      this.setData({ expandedId: '', saved: [] });
     } catch (error) {
       this.setData({ saveError: errorMessage(error) });
     } finally {
@@ -312,7 +331,7 @@ Page({
     const row = this.findClass(String(event.currentTarget.dataset.id));
     if (this.data.busy || !row || Date.parse(row.startsAt) <= Date.now()) return;
     const closing = row.status === 'PUBLISHED';
-    this.setData({ busy: true, saveError: '' });
+    this.setData({ busy: true, saveError: '', saved: [] });
     try {
       if (!await confirmAction(closing ? '停开此班次？' : '恢复此班次？', row.title + ' · ' + row.timeLabel+(closing?'。将取消 '+row.bookedCount+' 笔预约并释放全部占用课时。':''), '确认')) return;
       const { title, venue, coachId, date, startMinute, duration, capacity, points } = row;

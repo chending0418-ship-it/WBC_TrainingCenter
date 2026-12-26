@@ -1,0 +1,21 @@
+<view class="page-shell">
+  <canvas type="2d" id="cover" class="render-cover"/>
+  <text class="page-title">{{error ? '暂时无法转发' : '卡片预览'}}</text>
+  <block wx:if="{{error}}">
+    <view class="message">{{error}}</view>
+    <button class="button" bindtap="prepare">重新准备卡片</button>
+  </block>
+  <block wx:elif="{{imageUrl}}">
+    <view wx:if="{{notice}}" class="muted">{{notice}}</view>
+    <view class="preview">
+      <view class="brand"><image src="/pages/entry/images/brand.png" mode="aspectFit"/>WBC 训练助手</view>
+      <view class="headline">{{title}}</view>
+      <image class="cover" src="{{imageUrl}}" mode="widthFix"/>
+      <view class="footer">小程序</view>
+    </view>
+    <view class="hint">请选择要发送的微信群。<view>群成员按原有权限查看，不能再次转发。</view></view>
+    <button class="button" open-type="share">转发到微信</button>
+  </block>
+  <view wx:else class="message">正在准备私密卡片…</view>
+  <button class="button quiet" bindtap="back">返回排课</button>
+</view>

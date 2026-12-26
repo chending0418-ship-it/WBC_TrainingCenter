@@ -2,7 +2,7 @@
 <import src="../../calendar/week.wxml" />
 <view wx:if="{{authorized}}" class="page-shell calendar-page">
   <view class="calendar-heading">
-    <text class="page-title" role="heading" aria-level="1">{{editor ? (editor.template ? '编辑周期模板' : (editor.id ? '编辑班次' : (editor.repeat ? '新增周期模板' : '新增课程'))) : '排课管理'}}</text>
+    <text class="page-title" role="heading" aria-level="1">{{editor ? (editor.template ? '编辑周期模板' : (editor.id ? '编辑班次' : (editor.repeat ? '新增周期模板' : '新增课程'))) : '排课'}}</text>
     <button wx:if="{{!editor && mode !== 'hours' && !loading && !loadError}}" class="new-class" bindtap="newClass" disabled="{{busy || !coaches.length}}" hover-class="press">{{mode === 'templates' ? '新增周期模板' : '＋ 新增课程'}}</button>
   </view>
   <form wx:if="{{editor}}" bindsubmit="saveClass">
@@ -62,6 +62,15 @@
   </form>
 
   <block wx:else>
+    <view wx:if="{{saved.length}}" class="share-saved">
+      <view><text class="card-title">班次已保存</text>
+        <view class="muted">{{saved.length === 1 ? saved[0].label : '已排 ' + saved.length + ' 个班次'}}</view>
+      </view>
+      <button wx:if="{{saved.length === 1}}" class="button" data-id="{{saved[0].id}}" disabled="{{busy}}" bindtap="shareClass">转发课程</button>
+      <picker wx:else range="{{saved}}" range-key="label" bindchange="chooseShare" disabled="{{busy}}">
+        <view class="button">选择班次转发</view>
+      </picker>
+    </view>
     <view class="calendar-tabs">
       <button class="calendar-tab {{mode === 'classes' ? 'active' : ''}}" data-mode="classes" bindtap="changeMode" aria-pressed="{{mode === 'classes'}}" hover-class="press">课程日程</button>
       <button class="calendar-tab {{mode === 'templates' ? 'active' : ''}}" data-mode="templates" bindtap="changeMode" aria-pressed="{{mode === 'templates'}}" hover-class="press">周期模板</button>
@@ -97,6 +106,7 @@
             <view wx:if="{{expandedId === item.id}}" class="agenda-details">
               <view wx:if="{{!item.editable || item.trainingPlan}}" class="agenda-note training-plan">训练计划 · {{item.trainingPlan || '未填写'}}</view>
               <view wx:if="{{!item.editable}}" class="agenda-note">已确认队员 · {{item.names || '暂无'}}</view>
+              <button wx:if="{{item.editable && item.type === 'GROUP' && item.bookable && item.status === 'PUBLISHED' && item.bookedCount < item.capacity && (saved.length !== 1 || saved[0].id !== item.id)}}" class="button quiet" disabled="{{busy}}" data-id="{{item.id}}" bindtap="shareClass">转发课程</button>
               <navigator wx:if="{{item.type === 'GROUP' && item.status === 'PUBLISHED' && item.bookedCount && !busy}}" class="button quiet conversion-entry" url="/pages/admin-conversion/index?id={{item.id}}">转换课型</navigator>
               <button wx:if="{{!item.editable && item.type === 'GROUP'}}" class="button quiet" data-id="{{item.id}}" data-action="copy" bindtap="editClass" disabled="{{busy}}">再来一课</button>
               <view wx:if="{{item.type === 'GROUP'}}" class="agenda-note">余 {{item.capacity - item.bookedCount}} 位</view>

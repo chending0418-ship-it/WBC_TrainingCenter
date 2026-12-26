@@ -2,7 +2,7 @@
 <import src="../../calendar/week.wxml" />
 <view wx:if="{{authorized}}" class="page-shell">
   <view class="{{!adding && !loading && !loadError ? 'screen-heading' : ''}}">
-    <text class="page-title" role="heading" aria-level="1">{{adding ? '为家长代约' : '预约管理'}}</text>
+    <text class="page-title" role="heading" aria-level="1">{{adding ? '为家长代约' : '预约'}}</text>
     <button wx:if="{{!adding && !loading && !loadError}}" class="button row-action" bindtap="startBooking" disabled="{{busy}}" hover-class="press">为家长代约</button>
   </view>
   <view wx:if="{{!adding}}" class="section-actions review-tabs">

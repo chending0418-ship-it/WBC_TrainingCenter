@@ -13,7 +13,7 @@ export function registrationView(row: Registration) {
     phoneTail: digits.slice(-4)
   };
 }
-export type CourseReminder = { title: string; when: string; date: string; selection: BookingSelection };
+export type CourseReminder = { startBooking?: boolean; title: string; when: string; date: string; selection: BookingSelection };
 export function groupReminder(course: PublicCourse): CourseReminder {
   return {
     title: course.title, date: localTimestamp(course.startsAt).slice(0, 10),

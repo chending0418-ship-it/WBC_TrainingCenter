@@ -1,4 +1,4 @@
-<view class="page-shell"><view class="screen-heading"><text class="page-title">{{editing ? (selected ? '编辑公告' : '新建公告') : '公告管理'}}</text>
+<view class="page-shell"><view class="screen-heading"><text class="page-title">{{editing ? (selected ? '编辑公告' : '新建公告') : '公告'}}</text>
 <button wx:if="{{!editing}}" class="button" bindtap="edit">新建公告</button></view>
 <view wx:if="{{error}}" class="form-error">{{error}}<button wx:if="{{!editing}}" class="button quiet" bindtap="retry">重试</button></view>
 <block wx:if="{{editing}}">

@@ -88,3 +88,11 @@ export function confirmAction(label, message, reasonLabel = '') {
   dialog.showModal();
   return result;
 }
+
+export function rosterHeading(active, action) {
+  return html`${title('队员', action)}${tabs([
+    ['队员档案', href('people'), active === 'people'],
+    [html`注册审核<b class="pending-badge" hidden></b>`, href('registrations'), active === 'registrations'],
+    ['家长关联', href('playerLinks'), active === 'playerLinks']
+  ])}`;
+}

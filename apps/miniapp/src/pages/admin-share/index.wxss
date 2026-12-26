@@ -1,0 +1,10 @@
+.render-cover { position: fixed; top: 0; left: -1200px; width: 1000px; height: 800px; pointer-events: none; }
+.preview { max-width: 290px; margin: 24px auto 18px; background: white; border: 1px solid #e7e1de; border-radius: 10px; overflow: hidden; }
+.brand, .footer, .hint { color: #66595c; font-size: 14px; line-height: 1.65; }
+.brand { padding: 10px 14px 0; display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.brand image { width: 18px; height: 18px; }
+.headline { padding: 8px 14px 10px; font-size: 17px; font-weight: 500; }
+.cover { width: calc(100% - 28px); display: block; margin: 0 auto 12px; }
+.footer { padding: 5px 14px; font-size: 12px; border-top: 1px solid #eee; }
+.hint { text-align: center; margin-bottom: 22px; }
+.button.quiet { border: 0; background: transparent; margin-top: 10px; }

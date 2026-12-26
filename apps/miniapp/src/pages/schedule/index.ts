@@ -170,7 +170,12 @@ Page({
       await this.selectDate(date);
       if (reminder?.selection.type === 'GROUP' && date === reminder.date && this.visible) {
         const id = reminder.selection.classSessionId;
-        if (schedule.courses.some(course => course.id === id)) wx.nextTick(() => wx.pageScrollTo({ selector: '#agenda-' + date, duration: 200 }));
+        const row = this.data.groups.flatMap(day => day.lessons).find(course => course.id === id);
+        if (row) wx.nextTick(() => wx.pageScrollTo({ selector: '#agenda-' + date, duration: 200 }));
+        if (reminder.startBooking && this.visible && request === this.scheduleRequest) {
+          if (row && (!row.unavailable || row.canBookOthers)) await this.startBooking(reminder.selection);
+          else wx.showToast({ title: row?.action || '班次有调整，请查看最新课表', icon: 'none' });
+        }
       }
     } catch (error) {
       if (request === this.scheduleRequest) {

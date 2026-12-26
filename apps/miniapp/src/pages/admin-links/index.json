@@ -1,7 +1,8 @@
 {
-  "navigationBarTitleText": "家长关联",
+  "navigationBarTitleText": "队员",
   "enablePullDownRefresh": true,
   "usingComponents": {
-    "guardian-search": "/components/guardian-search/index"
+    "guardian-search": "/components/guardian-search/index",
+    "roster-tabs": "/components/roster-tabs/index"
   }
 }

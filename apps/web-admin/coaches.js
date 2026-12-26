@@ -30,7 +30,7 @@ function coachList(ctx, rows) {
   const records=rows.map(row=>[coachIdentity(row),row.introduction || '待补充',row.enabled?'已启用':'已停用',
     html`<div class="coach-row-actions">${link('编辑资料','editCoach',{id:row.id})}
     <button class="txt" type="button" data-toggle="${row.id}">${row.enabled?'停用':'启用'}</button></div>`]);
-  const root = ctx.show(html`${title('教练管理', link('＋ 新增教练', 'editCoach', {}, 'wb'))}
+  const root = ctx.show(html`${title('教练', link('＋ 新增教练', 'editCoach', {}, 'wb'))}
     ${box('教练名单', table(columns, records, '还没有教练。'), rows.length > 1 ? html`<button type="button" class="wb outline" data-sort>调整展示顺序</button>` : '')}`);
   if (!root) return;
   void showPrivatePhotos(ctx,root,rows);
@@ -113,7 +113,7 @@ export async function editCoach(ctx) {
   const row=id ? await ctx.api('/coaches/'+encodeURIComponent(id)) : null;
   if(id&&!row)throw Error('未找到教练');
   const headline = row ? '编辑教练' : '新增教练';
-  const root = ctx.show(html`${title(headline, link('返回教练管理', 'coaches'))}<form class="coach-edit-form">
+  const root = ctx.show(html`${title(headline, link('返回教练', 'coaches'))}<form class="coach-edit-form">
     ${box('教练资料', html`<div class="form-grid form-pad">
       ${row ? coachIdentity(row) : ''}
       <label class="w-field"><span>教练照片</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
@@ -135,7 +135,7 @@ export async function editCoach(ctx) {
         const saved = coachDraft(row);
         const updates = Object.entries(draft).filter(([key, value]) => saved[key] !== value);
         if (updates.some(([key, value]) => latest[key] !== saved[key] && latest[key] !== value)) {
-          throw Error('教练资料已被更新，请返回教练管理核对后再保存。');
+          throw Error('教练资料已被更新，请返回教练列表核对后再保存。');
         }
         if (image && latest.avatarKey !== row.avatarKey) throw Error('教练照片已更新，请重新打开资料');
         if (image || updates.length) await ctx.write('/coaches/' + encodeURIComponent(id), 'PUT', {

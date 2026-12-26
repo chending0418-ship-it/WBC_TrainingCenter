@@ -39,11 +39,14 @@ let active: RoleSession | undefined;
 let wechat: WechatLogin | undefined;
 let switchingFrom: RoleSession | undefined;
 
+export function currentRole() { return active?.role; }
+
 function openCurrentHome(courseId?: string, notice?: NoticePage) {
   if (notice && active?.role === noticePages[notice].role) {
     if (notice === 'bookings') {
       reads.get(active)?.invalidate(key => parentReadAffected('/api/bookings', key.split('|')[0]));
-    } else reads.get(active)?.invalidate(key => key.split('|')[0] === noticePages[notice].read || (notice === 'child' && key.split('?')[0] === '/api/me/players'));
+    } else reads.get(active)?.invalidate(key => key.split('|')[0] === noticePages[notice].read ||
+      (notice === 'admin-registrations' && (key.startsWith('/api/admin/registrations?') || key === '/api/admin/overview?queue=1')) || (notice === 'child' && key.split('?')[0] === '/api/me/players'));
     wx.reLaunch({ url: '/pages/' + notice + '/index' + (notice === 'admin-bookings' ? '?pending=1' : '') });
     return;
   }
@@ -98,14 +101,14 @@ export async function signInWechat(): Promise<WechatLogin> {
   return wechat;
 }
 
-export async function selectWechatRole(role: SessionRole, courseId?: string, notice?: NoticePage) {
+export async function selectWechatRole(role: SessionRole, courseId?: string, notice?: NoticePage, stay = false) {
   if (!wechat) throw new RequestError('NOT_AUTHORIZED', '请先使用微信登录', 401);
   switchingFrom = active;
   try {
     const session = await send<RoleSession>('/api/auth/role', 'POST', { role }, wechat.token);
     wechat = { ...wechat, token: session.token };
     active = session;
-    openCurrentHome(courseId, notice);
+    if (!stay) openCurrentHome(courseId, notice);
   } catch (error) {
     if (error instanceof RequestError && (error.status === 401 || error.status === 403)) {
       active = undefined;
@@ -219,7 +222,7 @@ export async function roleRequest<T>(role: SessionRole, path: string, method: Me
         invalidatePublicRead(publicSchedulePath);
     }
   };
-  const mutation = method !== 'GET' && !path.endsWith('/quote');
+  const mutation = method !== 'GET' && !path.endsWith('/quote') && path !== '/api/admin/course-share' && path !== '/api/course-share/open';
   try {
     const result = method === 'GET' && !data ? await cache.read(cacheKey(path, playerId), perform) : await perform();
     if (session !== active) throw new RequestError('NOT_AUTHORIZED', '登录身份已切换', 401);
@@ -238,7 +241,7 @@ export async function roleRequest<T>(role: SessionRole, path: string, method: Me
       active = undefined;
       wechat = undefined;
       wx.showToast({ title: '登录已失效，请重新登录', icon: 'none' });
-      openCurrentHome();
+      if (path !== '/api/course-share/open') openCurrentHome();
     }
     throw error;
   }

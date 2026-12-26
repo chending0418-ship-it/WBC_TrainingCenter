@@ -1,6 +1,7 @@
 import type { messageBody } from './subscription-config.ts';
 
 export interface MessageClient {
+  createActivity?: (openId: string) => Promise<string>;
   token(): Promise<string>;
   invalidate(token: string): void;
   send(token: string, body: ReturnType<typeof messageBody>): Promise<number>;
@@ -33,6 +34,20 @@ export function wechatMessageClient(appId: string, secret: string, request = fet
     },
     invalidate(token) {
       if (cached?.value === token) { cached = undefined; forceRefresh = true; }
+    },
+    async createActivity(openId) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const token = await this.token();
+        const url = new URL('https://api.weixin.qq.com/cgi-bin/message/wxopen/activityid/create');
+        url.search = new URLSearchParams({ access_token: token, openid: openId }).toString();
+        const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+        if (!response.ok) break;
+        const data = await response.json();
+        if ([40001, 40014, 42001].includes(Number(data?.errcode))) { this.invalidate(token); continue; }
+        if (!Number(data?.errcode) && typeof data?.activity_id === 'string' && data.activity_id) return data.activity_id;
+        break;
+      }
+      throw Error('WeChat activity unavailable');
     },
     async send(token, body) {
       const url = new URL('https://api.weixin.qq.com/cgi-bin/message/subscribe/send');

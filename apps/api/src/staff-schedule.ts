@@ -80,12 +80,12 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
     return id;
   }
 
-  function materialize(id: string, plan: ClassPlan, now: string, strict: boolean): number {
+  function materialize(id: string, plan: ClassPlan, now: string, strict: boolean) {
     const hasOccurrence = db.prepare('SELECT 1 FROM template_occurrences WHERE template_id = ? AND starts_at = ?');
     const link = db.prepare('INSERT INTO template_occurrences (template_id, starts_at, class_id) VALUES (?, ?, ?)');
     const today = venueDate(now);
     const coachIds = assignedCoaches(plan);
-    let count = 0;
+    const created: { id: string; startsAt: string }[] = [];
     for (let offset = 0; offset < 30; offset++) {
       const date = addDays(today, offset);
       if (date < plan.date || !plan.weekdays.includes(weekday(date))) continue;
@@ -97,11 +97,12 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
           if (!strict) continue;
           throw new ApiError(409, 'SCHEDULE_CONFLICT', date + ' 有教练时间冲突，周期排课未保存');
         }
-        link.run(id, startsAt, insertClass(plan, startsAt, endsAt));
-        count++;
+        const classId = insertClass(plan, startsAt, endsAt);
+        link.run(id, startsAt, classId);
+        created.push({ id: classId, startsAt });
       }
     }
-    return count;
+    return created;
   }
 
   function add(plan: ClassPlan, actor: string, now: string) {
@@ -115,7 +116,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
       if (coachIds.some(id => conflict(id, startsAt, endsAt))) throw new ApiError(409, 'SCHEDULE_CONFLICT', '该教练在此时段已有课程');
       const id = insertClass(plan, startsAt, endsAt);
       audit(db, actor, 'CLASS_CREATED', id, now);
-      return { count: 1 };
+      return { count: 1, created: [{ id, startsAt }] };
     }
 
     const today = venueDate(now);
@@ -130,10 +131,11 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
     `).run(id, plan.coachId, plan.title, plan.venue, plan.date, JSON.stringify(plan.weekdays),
       JSON.stringify(plan.startMinutes), plan.duration, plan.capacity, plan.points, plan.courseTypeId ?? null, plan.trainingPlan ?? '',plan.classKind!);
     saveExtras(db, 'template', id, coachIds);
-    const count = materialize(id, plan, now, true);
+    const created = materialize(id, plan, now, true);
+    const count = created.length;
     if (!count) throw new ApiError(400, 'VALIDATION_ERROR', '未来 30 天内没有符合重复规则的开课日期');
     audit(db, actor, 'TEMPLATE_CREATED', id, now);
-    return { count };
+    return { count, created };
   }
 
   function templates(activeOnly = false): ManagedTemplate[] {
@@ -185,7 +187,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
     `).run(plan.coachId, plan.title, plan.venue, plan.date, JSON.stringify(plan.weekdays), JSON.stringify(plan.startMinutes),
       plan.duration, plan.capacity, plan.points, plan.courseTypeId ?? null, trainingPlan, plan.classKind!, Number(enabled), id);
     saveExtras(db, 'template', id, coachIds);
-    const count = enabled ? materialize(id, { ...plan, coachIds, trainingPlan }, now, true) : 0;
+    const count = enabled ? materialize(id, { ...plan, coachIds, trainingPlan }, now, true).length : 0;
     audit(db, actor, enabled ? 'TEMPLATE_UPDATED' : 'TEMPLATE_PAUSED', id, now);
     return { count };
   }

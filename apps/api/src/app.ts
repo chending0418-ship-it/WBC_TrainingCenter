@@ -21,6 +21,7 @@ import { staffSchedule } from './staff-schedule.ts';
 import { registerStaffRoutes } from './staff.ts';
 import { venueDate } from './time.ts';
 import { registerWebAdmin, webAdminUrl } from './web-admin.ts';
+import { registerCourseShares } from './course-share.ts';
 import { wechatAuth } from './wechat-auth.ts';
 import type { WechatLoginConfig } from './wechat-login.ts';
 
@@ -58,6 +59,7 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
   app.addHook('onClose',async()=>{clearInterval(sweep);});
   let stopNotifications: (() => Promise<void>) | undefined;
   if (auth && wechat) {
+    registerCourseShares(app, db, clock, service, wechat, auth.authorize, subscriptions?.client);
     registerSubscriptions(app, db, clock, wechat.appId, subscriptions?.templates ?? {}, auth.authorize);
     if (subscriptions?.client) {
       const worker = notificationWorker(db, wechat.appId, subscriptions.templates, subscriptions.state, subscriptions.client, () => clock().getTime());

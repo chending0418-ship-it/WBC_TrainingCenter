@@ -11,10 +11,10 @@ import { registrations, bookings } from './reviews.js';
 import { announcements } from './announcements.js';
 
 const menu = [
-  ['dashboard', '工作台', 'schedule'], ['people', '队员档案', 'parents'],
-  ['schedule', '排课管理', 'schedule'], ['coaches', '教练管理', 'coaches'],
-  ['registrations', '队员注册审核', 'types'], ['bookings', '预约管理', 'bookings'],
-  ['playerLinks', '家长关联', 'parents'], ['roles', '用户管理', 'parents'], ['exportsPage', '信息导出', 'export'], ['announcements','公告管理','announcements']
+  ['dashboard', '工作台', 'dashboard'],
+  ['announcements', '公告', 'announcements'], ['bookings', '预约', 'bookings'], ['schedule', '排课', 'schedule'],
+  ['people', '队员', 'roster'], ['coaches', '教练', 'coaches'], ['roles', '家长', 'parents'],
+  ['exportsPage', '数据导出', 'export']
 ];
 const pages = { conversion, announcements, playerLinks, exportsPage, roles, dashboard, people, person, finance, schedule, newClass, classTemplates, classCoaches,
   coaches, editCoach, registrations, bookings, newBooking, bookingDay };
@@ -214,8 +214,9 @@ function navigate(page, params = {}) {
 function shell(section, sectionName) {
   if (!workspace.querySelector('.frame')) {
     workspace.innerHTML = html`<div class="frame"><aside aria-label="后台导航">${menu.map(([id, label, icon]) =>
-      html`<a href="${href(id)}" class="nav-item" data-section="${id}">
-        <img alt="" src="/wbctraining/admin/icons/${icon}.svg">${label}</a>`)}
+      html`${['announcements','people','exportsPage'].includes(id) ? html`<div class="nav-line"></div>` : ''}
+      <a href="${href(id)}" class="nav-item" data-section="${id}">
+        <img alt="" src="/wbctraining/admin/icons/${icon}.svg">${label}${id === 'people' ? html`<b class="pending-badge" hidden></b>` : ''}</a>`)}
       </aside><main class="page-shell"><div class="crumb">管理后台 <span>/</span> <bdi></bdi></div>
       <div id="content"><p class="loading">正在加载…</p></div></main></div>`.value;
   }
@@ -234,7 +235,7 @@ async function render() {
   if (!token) return login();
   const [requested, query] = location.hash.slice(1).split('?');
   const page = Object.hasOwn(pages, requested) ? requested : 'dashboard';
-  const section = ({ person: 'people', finance: 'people', newClass: 'schedule', classTemplates: 'schedule', classCoaches: 'schedule', conversion: 'schedule',
+  const section = ({ registrations: 'people', playerLinks: 'people', person: 'people', finance: 'people', newClass: 'schedule', classTemplates: 'schedule', classCoaches: 'schedule', conversion: 'schedule',
     editCoach: 'coaches', newBooking: 'bookings', bookingDay: 'bookings' })[page] || page;
   const sectionName = menu.find(([id]) => id === section)[1];
   identity.hidden = false;
@@ -299,11 +300,20 @@ async function render() {
       }
     }
   };
+  // Share the dashboard queue read. A failed badge never blocks the destination.
+  const queue = page === 'registrations' ? null : ctx.api('/overview?queue=1').catch(() => null);
   try { await pages[page](ctx); }
   catch (error) {
     if (!active()) return;
     ctx.show(html`${title(sectionName)}${empty(error.message)}<button type="button" class="wb outline">重新加载</button>`);
     content.querySelector('button').onclick = () => { reads.clear(); render(); };
+  }
+  const pending = ctx.pendingCount ?? (await queue)?.applications.total;
+  if (!active()) return;
+  for (const badge of workspace.querySelectorAll('.pending-badge')) {
+    badge.hidden = !pending;
+    badge.textContent = pending || '';
+    badge.setAttribute('aria-label', (pending || 0) + ' 个注册申请待审核');
   }
 }
 document.querySelector('#logout').onclick = async event => {

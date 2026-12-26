@@ -1,5 +1,5 @@
 import { annualBadge, addDays, monthDay, weekday, bookingLabels, box, buttons, coach, confirmAction, datetime, details, empty, field, gender, href,
-  html, link, maskedPhone, phoneTail, regLabels, stamp, table, tabs, time, title } from './ui.js';
+  html, link, maskedPhone, phoneTail, options, rosterHeading, regLabels, stamp, table, tabs, time, title } from './ui.js';
 
 function selectableTable(columns, rows, selected, makeCells, blank) {
   const cells = rows.map(row => {
@@ -27,6 +27,7 @@ export async function registrations(ctx) {
   const view = processed ? 'processed' : 'pending';
   const after = ctx.query.get('after');
   const { rows: entries, pendingCount, next } = await ctx.api('/registrations?page=1&view=' + view + (after ? '&after=' + encodeURIComponent(after) : ''));
+  ctx.pendingCount = pendingCount;
   const rows = entries.map(row => ({ ...row, id: row.userId, name: row.child.name }));
   const selected = rows.find(row => row.id === ctx.query.get('id')) || rows[0];
   const list = selectableTable(['队员', '联系人 · 尾号', '提交时间'], rows, selected, row =>
@@ -38,10 +39,12 @@ export async function registrations(ctx) {
     ...(selected.reason ? [['退回原因', selected.reason]] : []),
     ...(selected.reviewedAt ? [['审核时间', datetime(selected.reviewedAt)]] : [])
   ])}${selected.status === 'PENDING' ? decision('批准后，家长可为' + selected.name + '提交预约。', '退回补充', '批准注册') : ''}` : empty('暂无申请详情');
-  const root = ctx.show(html`${title('队员注册审核')}
-    ${tabs([['待审核（' + pendingCount + '）', href('registrations'), !processed], ['已处理', href('registrations', { view: 'processed' }), processed]])}
+  const root = ctx.show(html`${rosterHeading('registrations')}
+    <div class="tool-row"><select name="reviewView" class="w-select" aria-label="审核状态">
+      ${options([['pending','待审核'], ['processed','已处理']], view)}</select></div>
     <div class="split queue">${box('注册申请', list, html`<span>${after ? link('最近申请','registrations',{ view }) : ''} ${next ? link('更早申请','registrations',{ view,after: next }) : ''}</span>`)}${box(selected ? selected.name + '的注册申请' : '申请详情', info)}</div>`);
   if (!root) return;
+  root.querySelector('[name=reviewView]').onchange = event => ctx.navigate('registrations', { view: event.target.value });
   bindRows(root, selected?.id, id => ctx.navigate('registrations', { view,after,id }));
   for (const button of root.querySelectorAll('[data-action]')) {
     const approve = button.dataset.action === 'approve';
@@ -85,7 +88,7 @@ export async function bookings(ctx, byWeek = ctx.query.get('view') !== 'pending'
     ...(byWeek ? [['预约来源', selected.staffCreated ? '管理员代约' : '家长预约']] : [])
   ])}${selected.cancelRequestId ? decision('同意后释放名额和全部占用课时。','保留预约','同意取消') : selected.canApprove ? decision('结课时结算已占用的 ' + Number((selected.points/60).toFixed(2)) + ' 小时。', '拒绝申请', '确认预约')
     : selected.canCancel ? html`<div class="decision">${buttons(html`<button type="button" class="wb outline" data-action="cancel">取消预约</button>`)}</div>` : ''}` : empty('暂无申请详情');
-  const root = ctx.show(html`${title(byWeek ? '预约管理' : '预约审核', link('管理员代约', 'newBooking', { date }, 'wb'))}
+  const root = ctx.show(html`${title(byWeek ? '预约' : '预约审核', link('管理员代约', 'newBooking', { date }, 'wb'))}
     ${tabs([['待确认（' + pending.length + '）', href('bookings', { view: 'pending', date }), !byWeek], ['按周查看', href('bookingDay', { date }), byWeek]])}
     ${byWeek ? html`<div class="tool-row"><b class="week-range">${monthDay(first)} — ${monthDay(addDays(first, 6))}</b>
       ${buttons(link('上一周', 'bookingDay', { date: addDays(first, -7) }, 'wb outline'),

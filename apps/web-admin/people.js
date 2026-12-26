@@ -1,6 +1,6 @@
 import { bindGuardianPicker, guardianLabel, guardianPicker } from './player-links.js';
 import { annualBadge, accountUrl, bookingLabels, box, buttons, confirmAction, datetime, details, field, filter, gender,
-  html, href, link, maskedPhone, phoneTail, regLabels, select, stamp, submit, table, title } from './ui.js';
+  html, href, link, maskedPhone, phoneTail, regLabels, select, stamp, submit, table, rosterHeading, title } from './ui.js';
 
 const directoryChoices = [['submitted', '已提交队员资料'], ['missing', '仅登录、未提交资料'],
   ...Object.entries(regLabels).filter(([key]) => key !== 'UNREGISTERED')];
@@ -23,7 +23,7 @@ function directoryParams(ctx) {
 
 export async function people(ctx) {
   const initial = directoryChoices.find(([value]) => value === ctx.query.get('filter'))?.[0] ?? directoryChoices[0][0];
-  const root = ctx.show(html`${title('队员档案')}
+  const root = ctx.show(html`${rosterHeading('people')}
     <form class="tool-row" role="search"><label class="web-search"><i aria-hidden="true"></i>
     <input name="q" type="search" maxlength="50" aria-label="搜索队员" value="${ctx.query.get('q') || ''}" placeholder="队员姓名或背号"></label>
     ${filter('档案筛选', 'status', directoryChoices, initial)}</form><div id="family-list" aria-live="polite"></div>`);
