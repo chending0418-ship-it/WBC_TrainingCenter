@@ -196,14 +196,22 @@ async function dashboard(ctx) {
   const year = date => date.slice(0, 4);
   const range = (year(firstDay) !== year(today) ? year(firstDay) + '年' : '') + monthDay(firstDay) + ' — ' +
     (year(firstDay) !== year(lastDay) ? year(lastDay) + '年' : '') + monthDay(lastDay);
-  ctx.show(html`${title('工作台', link('＋ 新增课程', 'newClass', { date: firstDay > today ? firstDay : today }, 'wb'))}
+  const root = ctx.show(html`<div class="dashboard">
+    ${title('工作台', link('＋ 新增课程', 'newClass', { date: firstDay > today ? firstDay : today }, 'wb'))}
     <div class="section-head week-head"><h2>${range}</h2>${controls}</div>
     <div class="summary-band"><div><small>大团队训练班次</small><b>${groups.filter(row => row.classKind === 'LARGE').length}</b></div>
     <div><small>课程已占名额</small><b>${groups.reduce((n, row) => n + row.bookedCount, 0)}</b></div>
     <div><small>精品小团课班次</small><b>${groups.filter(row=>row.classKind==='SMALL').length}</b></div></div>
-    ${box('周排课', lessons.length ? classTable(lessons, undefined, true) : empty('这周暂无排课'), link('查看周课表', 'schedule', { date: currentWeek ? today : firstDay }))}
+    ${box(html`周排课<small class="week-total">共 ${lessons.length} 节</small>`, lessons.length ? classTable(lessons, undefined, true) : empty('这周暂无排课'), link('查看周课表', 'schedule', { date: currentWeek ? today : firstDay }))}
     <div class="split equal">${task('队员注册审核', applications.total + ' 个待审核申请', 'registrations', '去审核', first ? '最早提交于 ' + datetime(first) : '暂无待审核申请')}
-    ${task('预约审核', pending.total + ' 笔预约待确认', 'bookings', '去确认', pending.first ? '下一节课于 ' + datetime(pending.first) + ' 开始' : '暂无待确认预约', { view: 'pending' })}</div>`);
+    ${task('预约审核', pending.total + ' 笔预约待确认', 'bookings', '去确认', pending.first ? '下一节课于 ' + datetime(pending.first) + ' 开始' : '暂无待确认预约', { view: 'pending' })}</div>
+  </div>`);
+  const list = root?.querySelector('.table-wrap');
+  if (list) {
+    list.tabIndex = 0;
+    list.setAttribute('role', 'region');
+    list.setAttribute('aria-label', '周排课，共 ' + lessons.length + ' 节');
+  }
 }
 
 function navigate(page, params = {}) {
