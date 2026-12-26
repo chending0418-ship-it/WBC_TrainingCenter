@@ -1,5 +1,5 @@
 <view wx:if="{{authorized}}" class="page-shell">
-  <text class="page-title">信息导出</text>
+  <text class="page-title">数据导出</text>
   <picker range="{{categories}}" range-key="label" value="{{category}}" bindchange="select" data-field="category" disabled="{{busy}}"><view class="picker"><text class="picker-label">数据类别</text><text class="picker-value">{{categories[category].label}}</text><view class="chevron"></view></view></picker>
   <block wx:if="{{categories[category].key === 'schedule'}}">
     <picker mode="date" value="{{from}}" data-field="from" bindchange="changeDate" disabled="{{busy}}"><view class="picker"><text>开始日期</text><text>{{from}}　›</text></view></picker>

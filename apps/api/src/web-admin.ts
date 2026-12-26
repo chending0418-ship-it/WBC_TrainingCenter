@@ -34,7 +34,7 @@ export function registerWebAdmin(app: FastifyInstance, clock: () => Date, demo: 
     const [name, type] = file.split('.') as [string, 'css' | 'js'];
     app.get(root + '/' + file, async (_request, reply) => reply.type(mime[type]).send(await asset(name, type)));
   }
-  for (const icon of ['annual-seal', 'announcements', 'schedule', 'parents', 'points', 'export', 'types', 'bookings', 'coaches']) {
+  for (const icon of ['dashboard', 'roster', 'annual-seal', 'announcements', 'schedule', 'parents', 'points', 'export', 'types', 'bookings', 'coaches']) {
     app.get(root + '/icons/' + icon + '.svg', async (_request, reply) => reply.type(mime.svg).send(await asset(icon, 'svg', icons)));
   }
 

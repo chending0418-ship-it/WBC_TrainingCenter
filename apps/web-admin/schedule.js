@@ -77,7 +77,7 @@ export async function schedule(ctx) {
         <small>${coach(row.coachName)} · ${kindTag(row)} · ${row.bookedCount + ' / ' + row.capacity + ' 人' + (showsClosed(row) ? ' · 已停开' : '')}</small>${row.type === 'GROUP' ? html`<small>${feeLabel(row)}</small>` : ''}</article>`) : html`<span class="dash">—</span>`}</a></div>`;
   });
   const duration = first.slice(0, 7) === days[6].slice(0, 7) ? Number(days[6].slice(8)) + '日' : monthDay(days[6]);
-  const root = ctx.show(html`${title('排课管理', buttons(link('周期模板', 'classTemplates', { date }, 'wb outline'), link('＋ 新增课程', 'newClass', { date }, 'wb')))}
+  const root = ctx.show(html`${title('排课', buttons(link('周期模板', 'classTemplates', { date }, 'wb outline'), link('＋ 新增课程', 'newClass', { date }, 'wb')))}
     <div class="tool-row"><b class="week-range">${monthDay(first)} — ${duration}</b>${buttons(
       link('上一周', 'schedule', { date: addDays(date, -7), coach: selectedCoach }, 'wb outline'),
       link('本周', 'schedule', { date: context.today, coach: selectedCoach }, 'wb outline'),
@@ -156,7 +156,7 @@ export async function classCoaches(ctx) {
   const path = templateId ? '/class-templates' : '/classes?date=' + encodeURIComponent(ctx.query.get('date'));
   const [context, coaches, rows] = await Promise.all([ctx.api('/context'), ctx.api('/coaches'), ctx.api(path)]);
   const row = rows.find(item => item.id === id);
-  if (!row) throw Error('未找到这项排课，请返回排课管理。');
+  if (!row) throw Error('未找到这项排课，请返回排课。');
   if (!templateId && Date.parse(row.startsAt) <= Date.now()) {
     ctx.navigate('schedule', { date: row.date });
     return;

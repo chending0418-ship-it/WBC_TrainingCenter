@@ -1,0 +1,6 @@
+<view class="tabs">
+  <block wx:for="{{tabs}}" wx:key="page">
+    <view wx:if="{{active === item.page}}" class="current">{{item.label}}<text wx:if="{{item.page === 'registrations' && pending}}">{{pending}}</text></view>
+    <navigator wx:else open-type="redirect" url="/pages/admin-{{item.page}}/index">{{item.label}}<text wx:if="{{item.page === 'registrations' && count}}">{{count}}</text></navigator>
+  </block>
+</view>

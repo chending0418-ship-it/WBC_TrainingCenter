@@ -1,5 +1,5 @@
 <view wx:if="{{authorized}}" class="page-shell">
-  <text class="page-title">用户管理</text>
+  <text class="page-title">家长</text>
   <form bindsubmit="search"><view class="user-toolbar">
     <input class="field" maxlength="50" value="{{query}}" placeholder="姓名、昵称或尾号" aria-label="搜索用户" bindinput="input" confirm-type="search" bindconfirm="search"/>
     <picker range="{{roles}}" range-key="label" value="{{filterIndex}}" bindchange="filter" disabled="{{busy}}" aria-label="用户角色"><view class="role-filter">{{roles[filterIndex].label}}<view class="chevron"></view></view></picker>

@@ -1,6 +1,7 @@
 <wxs src="../../lib/hours.wxs" module="hr" />
 <view wx:if="{{authorized}}" class="page-shell">
-  <text class="page-title" role="heading" aria-level="1">队员档案</text>
+  <text class="page-title" role="heading" aria-level="1">队员</text>
+  <roster-tabs active="parents"/>
   <view wx:if="{{filterIndex !== 1}}" class="parent-search">
     <label class="form-field">
       <text>搜索队员</text>

@@ -1,1 +1,6 @@
-{"navigationBarTitleText":"队员档案"}
+{
+  "navigationBarTitleText": "队员",
+  "usingComponents": {
+    "roster-tabs": "/components/roster-tabs/index"
+  }
+}

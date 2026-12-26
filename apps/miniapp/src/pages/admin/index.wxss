@@ -31,7 +31,7 @@ button.agenda-toggle { width: 100%; justify-content: space-between; padding: 8px
 .week-empty { padding: 12px 0 0; color: #66595c; }
 .shortcuts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 3.2vw 0 4.8vw;
   border: 1rpx solid #ded5d3;
   border-radius: 2.6667vw;
@@ -51,11 +51,11 @@ button.agenda-toggle { width: 100%; justify-content: space-between; padding: 8px
   text-align: center;
 }
 
-.shortcut:nth-child(n+5) {
+.shortcut:nth-child(n+4) {
   border-top: 1rpx solid #e9e2df;
 }
 
-.shortcut:not(:nth-child(4n)) {
+.shortcut:not(:nth-child(3n)) {
   border-right: 1rpx solid #e9e2df;
 }
 
@@ -79,3 +79,8 @@ button.agenda-toggle { width: 100%; justify-content: space-between; padding: 8px
 
 .shortcut { min-height: 76px; }
 .shortcut-label { font-size: 14px; }
+
+.shortcut-symbol { position: relative; display: flex; }
+.shortcut-count { position: absolute; left: 85%; top: -7px; padding: 0 5px; min-width: 9px; font-size: 12px; line-height: 19px; border-radius: 12px; background: #761f32; color: white; }
+.export-link .shortcut-icon { width: 21px; height: 21px; margin-right: 10px; }
+.export-link .chevron { margin-left: auto; }

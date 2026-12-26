@@ -77,13 +77,13 @@ h2 {
 }
 .frame {
   display: grid;
-  grid-template-columns: 198px minmax(0,1fr);
+  grid-template-columns: 174px minmax(0,1fr);
   min-height: calc(100vh - 66px);
 }
 aside {
   background: #fff;
   border-right: 1px solid var(--line);
-  padding: 26px 14px;
+  padding: 22px 12px;
 }
 .nav-item {
   height: 45px;
@@ -100,6 +100,13 @@ aside {
   height: 19px;
   opacity: .75;
 }
+.nav-line { height: 1px; background: var(--line); margin: 14px 12px; }
+.pending-badge:not([hidden]) {
+  display: inline-grid; place-items: center; margin-left: 6px; min-width: 20px; height: 20px;
+  padding: 0 5px; border-radius: 20px; font-size: 12px; line-height: 20px; background: #f0dfe3; color: var(--wine);
+}
+.nav-item .pending-badge { margin-left: auto; background: var(--wine); color: white; }
+.nav-item.chosen img { opacity: 1; }
 .nav-item.chosen {
   background: #f3e7eb;
   color: var(--wine);
@@ -529,8 +536,10 @@ dialog .w-field { margin-top: 16px; }
   .wbc-name, .admin-label { font-size: 14px; }
   .admin-label button { margin-left: 5px; }
   .frame { display: block; min-height: calc(100vh - 55px); }
-  aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 4px 10px; display: flex; overflow-x: auto; }
-  .nav-item { flex: none; gap: 5px; margin: 0; padding: 0 9px; height: 36px; font-size: 13px; }
+  aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 6px; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .nav-line { display: none; }
+  .nav-item .pending-badge { margin-left: 0; }
+  .nav-item { justify-content: center; gap: 3px; margin: 0; padding: 0; height: 36px; font-size: 13px; }
   .nav-item img { width: 16px; }
   .page-shell { padding: 16px 12px; }
   .section-head { flex-wrap: wrap; }

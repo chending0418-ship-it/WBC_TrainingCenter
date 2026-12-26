@@ -1,0 +1,49 @@
+<wxs src="../../lib/hours.wxs" module="hr" />
+<view class="page-shell">
+  <view wx:if="{{loading}}" class="message">正在读取最新班次…</view>
+  <block wx:elif="{{error}}">
+    <text class="page-title">无法打开这张卡片</text>
+    <view class="message">{{error}}</view>
+    <button class="button" bindtap="refresh">重试</button>
+  </block>
+  <block wx:elif="{{result.state === 'CLOSED' || result.state === 'STARTED'}}">
+    <text class="page-title">{{result.state === 'CLOSED' ? '班次已停开' : '已开课'}}</text>
+    <view class="message">本班次已无法预约，请查看其他课程。</view>
+  </block>
+  <block wx:else>
+    <block wx:if="{{result.course}}">
+      <view class="topline">
+        <text class="kind-tag">{{labels.kind}}</text>
+        <text class="seats">{{result.state === 'FULL' ? '已满员' : result.state === 'BOOKED' ? '已预约' : labels.seats}}</text>
+      </view>
+      <text class="page-title">{{result.course.title}}</text>
+      <view wx:if="{{result.changed}}" class="change">班次有调整，请核对最新安排</view>
+      <view class="sheet">
+        <view class="info"><text>日期</text><text>{{labels.day}}</text></view>
+        <view class="info"><text>时间</text><text>{{labels.when}}</text></view>
+        <view class="info"><text>教练</text><text>{{labels.coach}}</text></view>
+        <view class="info"><text>训练场地</text><text>{{result.course.venue}}</text></view>
+        <view wx:if="{{result.member}}" class="info"><text>课时费用</text><text>{{hr.h(result.course.points)}} 小时</text></view>
+      </view>
+      <view wx:if="{{result.member && result.course.trainingPlan}}" class="sheet">
+        <view class="card-title">训练计划</view><view class="plan">{{result.course.trainingPlan}}</view>
+      </view>
+    </block>
+    <text wx:else class="page-title">新课通知</text>
+    <button wx:if="{{result.state === 'FULL'}}" class="button" disabled>已满员</button>
+    <block wx:elif="{{!role}}">
+      <view class="message">登录后，已通过审核的家长可查看详情并为队员预约。</view>
+      <button class="button" loading="{{busy}}" disabled="{{busy}}" bindtap="login">成员登录</button>
+    </block>
+    <block wx:elif="{{role === 'PARENT'}}">
+      <block wx:if="{{!result.member}}">
+        <view class="message">队员注册或家长关联通过审核后，即可预约。</view>
+        <navigator class="button" url="/pages/family/index">查看申请</navigator>
+      </block>
+      <navigator wx:elif="{{result.state === 'BOOKED'}}" class="button" open-type="switchTab" url="/pages/bookings/index">查看我的预约</navigator>
+      <button wx:else class="button" disabled="{{busy}}" bindtap="book">预约课程</button>
+    </block>
+    <view wx:else class="message">当前为{{role === 'ADMIN' ? '俱乐部管理员' : '教练'}}身份。</view>
+  </block>
+  <button class="button quiet" bindtap="home">{{role === 'ADMIN' ? '返回工作台' : role === 'COACH' ? '查看授课日程' : role ? '查看课表' : '查看本周课表'}}</button>
+</view>

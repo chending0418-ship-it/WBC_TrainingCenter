@@ -8,7 +8,7 @@ const roles = [{ id: 'all', label: '全部用户' }, { id: 'coach', label: '教�
   { id: 'parent', label: '队员家长' }, { id: 'admin', label: '俱乐部管理员' }];
 Page({
   sequence: 0,
-  data: { authorized: false, roles, filterIndex: 0, query: '', searched: '', page: 1, hasNext: false,
+  data: { authorized: false, roles, filterIndex: roles.findIndex(role => role.id === 'parent'), query: '', searched: '', page: 1, hasNext: false,
     members: [] as Member[], coaches: [{ id: '', name: '未绑定' }],
     editing: '', parent: false, admin: false, coach: 0, busy: false, loading: true, error: '' },
   onShow() {

@@ -22,14 +22,12 @@ Page({
     agendaOpen: false, days: [] as WeekDay[], groupCount: 0, occupied: 0, privateCount: 0,
     queue: null as Queue | null,
     shortcuts: [
-      { page: 'admin-announcements', label: '公告管理', icon: 'announcements' },
-      { page: 'admin-schedule', label: '排课管理', icon: 'schedule' },
-      { page: 'admin-bookings', label: '预约管理', icon: 'bookings' },
-      { page: 'admin-coaches', label: '教练管理', icon: 'coaches' },
-      { page: 'admin-parents', label: '队员档案', icon: 'roster' },
-      { page: 'admin-links', label: '家长关联', icon: 'parents' },
-      { page: 'admin-export', label: '信息导出', icon: 'export' },
-      { page: 'admin-roles', label: '用户管理', icon: 'permissions' }
+      { page: 'admin-announcements', label: '公告', icon: 'announcements' },
+      { page: 'admin-bookings', label: '预约', icon: 'bookings' },
+      { page: 'admin-schedule', label: '排课', icon: 'schedule' },
+      { page: 'admin-parents', label: '队员', icon: 'roster' },
+      { page: 'admin-coaches', label: '教练', icon: 'coaches' },
+      { page: 'admin-roles', label: '家长', icon: 'parents' }
     ]
   },
   request: 0,

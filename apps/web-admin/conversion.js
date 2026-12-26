@@ -53,7 +53,7 @@ function seatRow(seat, index) {
 export async function conversion(ctx) {
   const id = ctx.query.get('id'),
     date = ctx.query.get('date');
-  const back = link('返回排课管理', 'schedule', { date }, 'wb outline');
+  const back = link('返回排课', 'schedule', { date }, 'wb outline');
   if (!id) return ctx.navigate('schedule', { date });
   const path = '/class-sessions/' + encodeURIComponent(id) + '/conversion';
   const data = await ctx.api(path);

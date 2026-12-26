@@ -9,7 +9,7 @@ export async function exportsPage(ctx) {
   const offset = Number(ctx.query.get('offset') || 0);
   const range = new URLSearchParams({ from, to });
   const report = queried ? await ctx.api('/exports/schedule?format=preview&' + range + '&offset=' + offset) : null;
-  const root = ctx.show(html`${title('信息导出')}${box('导出业务记录', html`<form class="form-pad">
+  const root = ctx.show(html`${title('数据导出')}${box('导出业务记录', html`<form class="form-pad">
     ${select('数据类别', 'category', categories, 'players')}${select('文件格式', 'format', [['csv', 'CSV'], ['pdf', 'PDF']], 'csv')}
     ${submit('下载文件')}</form>`)}
     ${box('按日期查询排课', html`<form class="form-pad tool-row" id="schedule-query">
@@ -58,7 +58,7 @@ export async function exportsPage(ctx) {
 export async function roles(ctx) {
   const q = ctx.query.get('q') || '';
   const choices = [['all', '全部用户'], ['coach', '教练'], ['parent', '队员家长'], ['admin', '俱乐部管理员']];
-  const role = choices.find(([id]) => id === ctx.query.get('role'))?.[0] || 'all';
+  const role = choices.find(([id]) => id === ctx.query.get('role'))?.[0] || 'parent';
   const number = Number(ctx.query.get('page'));
   const page = Number.isInteger(number) && number > 0 && number <= 1_000_000 ? number : 1;
   const { rows: accounts, hasNext } = await ctx.api('/account-roles?role=' + role + '&page=' + page + '&q=' + encodeURIComponent(q));
@@ -79,7 +79,7 @@ export async function roles(ctx) {
       <button class="wb outline" data-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>上一页</button>
       <button class="wb outline" data-page="${page + 1}" ${hasNext ? '' : 'disabled'}>下一页</button>
     </nav>` : ''}`;
-  const root = ctx.show(html`${title('用户管理')}<form role="search" class="tool-row user-toolbar">
+  const root = ctx.show(html`${title('家长')}<form role="search" class="tool-row user-toolbar">
     <label class="web-search"><input type="search" name="q" value="${q}" placeholder="姓名、昵称或尾号" aria-label="搜索用户" maxlength="50"></label>
     <select class="w-select" name="userRole" aria-label="用户角色">${options(choices,role)}</select>${submit('搜索')}</form>
     ${editor || ''}${box('微信账户', list, html`<span class="secondary">${count}</span>`)}`);

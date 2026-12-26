@@ -1,7 +1,7 @@
 import { bookingEvent, bookingFunding, hasPass, summaries, passExists, trainingYear } from './training-hours.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Booking, BookingQuote, BookingSelection, Child, Coach, Course, FamilyReservation, PublicSchedule, Quote, Schedule } from '../../../packages/shared/contracts.js';
+import type { Booking, BookingQuote, BookingSelection, Child, Coach, Course, FamilyReservation, SharedCourse, PublicSchedule, Quote, Schedule } from '../../../packages/shared/contracts.js';
 import { accessiblePlayerLink, selectedPlayer } from './player-links.ts';
 import { coachSurname } from './staff-coaches.ts';
 import { sessionRoster } from './class-coaches.ts';
@@ -86,6 +86,21 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     WHERE s.starts_at >= ? AND s.starts_at < ? AND (${visibility})
     ORDER BY s.starts_at, s.id
   `;
+
+  function sharedCourse(id: string) {
+    const { today, lastDate } = horizon();
+    const row = db.prepare(`SELECT ${publicClassFields}, s.capacity, s.points, s.training_plan AS trainingPlan,
+      (SELECT count(*) FROM bookings b WHERE b.class_id=s.id AND b.status='CONFIRMED') AS bookedCount
+      FROM class_sessions s LEFT JOIN course_types t ON t.id=s.course_type_id
+      WHERE s.id=? AND s.deleted_at IS NULL AND ${availableClass}`).get(id) as SharedCourse | undefined;
+    if (!row || venueDate(row.startsAt) > lastDate) return;
+    const monday = addDays(today, -((weekday(today) + 6) % 7));
+    const currentWeek = row.startsAt >= dateAt(monday) && row.startsAt < dateAt(addDays(monday, 7));
+    const { trainingPlan, points, ...course } = row;
+    const revision = createHash('sha256').update(JSON.stringify([course.title, course.coachName, course.venue,
+      course.startsAt, course.endsAt, course.classKind, course.capacity, points])).digest('hex');
+    return { course, trainingPlan, points, currentWeek, revision };
+  }
 
   function publicSchedule(): PublicSchedule {
     const today = venueDate(clock());
@@ -376,5 +391,5 @@ export function bookingService(db: DatabaseSync, clock: () => Date) {
     });
   }
 
-  return { requestCancellation, reviewCancellation, publicSchedule, activeCoaches, weekSchedule, schedule, scheduleContext, child, wallets, quote, bookings, bookingPage, book, approve, cancel, releaseForClosure, deleteLesson };
+  return { sharedCourse, requestCancellation, reviewCancellation, publicSchedule, activeCoaches, weekSchedule, schedule, scheduleContext, child, wallets, quote, bookings, bookingPage, book, approve, cancel, releaseForClosure, deleteLesson };
 }

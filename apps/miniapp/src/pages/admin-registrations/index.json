@@ -1,1 +1,7 @@
-{ "navigationBarTitleText": "队员审核", "enablePullDownRefresh": true }
+{
+  "navigationBarTitleText": "队员",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "roster-tabs": "/components/roster-tabs/index"
+  }
+}

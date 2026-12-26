@@ -71,6 +71,16 @@ export function openDatabase(path: string): DatabaseSync {
       PRAGMA user_version=27;`);
   });
   migrateConversions(db);
+  if (Number(db.prepare('PRAGMA user_version').get()?.user_version) < 29) transaction(db, () => {
+    if (Number(db.prepare('PRAGMA user_version').get()?.user_version) >= 29) return;
+    // A class can be removed by editing its recurring template. Keep old links resolvable as closed.
+    db.exec(`CREATE TABLE IF NOT EXISTS course_shares (
+      token_hash TEXT PRIMARY KEY, activity_hash TEXT UNIQUE NOT NULL, class_id TEXT NOT NULL,
+      sender TEXT NOT NULL, revision TEXT NOT NULL, expires_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS course_shares_expiry ON course_shares(expires_at);
+    PRAGMA user_version=29;`);
+  });
   return db;
 }
 

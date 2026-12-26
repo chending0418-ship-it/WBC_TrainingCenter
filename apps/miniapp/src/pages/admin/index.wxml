@@ -1,5 +1,5 @@
 <view wx:if="{{authorized}}" class="page-shell">
-  <text class="page-title" role="heading" aria-level="1">俱乐部管理员</text>
+  <text class="page-title" role="heading" aria-level="1">工作台</text>
   <view class="week-heading">
     <text class="week-range">{{weekLabel || '周排课'}}</text>
     <view wx:if="{{weekStart}}" class="week-controls">
@@ -41,10 +41,14 @@
   </navigator>
   <view class="shortcuts">
     <navigator wx:for="{{shortcuts}}" wx:key="page" class="shortcut" url="/pages/{{item.page}}/index" hover-class="press">
-      <image class="shortcut-icon" src="/pages/admin/icons/{{item.icon}}.svg" mode="aspectFit" aria-hidden="true"/>
+      <view class="shortcut-symbol"><text wx:if="{{item.page === 'admin-parents' && queue.applications.total}}" class="shortcut-count">{{queue.applications.total}}</text><image class="shortcut-icon"  src="/pages/admin/icons/{{item.icon}}.svg" mode="aspectFit" aria-hidden="true"/></view>
       <text class="shortcut-label">{{item.label}}</text>
     </navigator>
   </view>
+  <navigator class="registration-shortcut export-link" url="/pages/admin-export/index" hover-class="press">
+    <image src="/pages/admin/icons/export.svg" class="shortcut-icon" mode="aspectFit" aria-hidden="true"/>
+    <text>数据导出</text><view class="chevron"></view>
+  </navigator>
   <subscription-reminder topic="admin" />
   <view class="utility-links">
     <navigator url="/pages/agreements/index" hover-class="press">使用协议与隐私说明</navigator>

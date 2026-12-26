@@ -34,7 +34,7 @@ export async function announcements(ctx) {
     )}
   </form>`;
   const root = ctx.show(
-    html`${title('公告管理', link('新建公告', 'announcements', { new: 1 }, 'wb'))}
+    html`${title('公告', link('新建公告', 'announcements', { new: 1 }, 'wb'))}
       <div class="split">
         ${box(
           '俱乐部公告',

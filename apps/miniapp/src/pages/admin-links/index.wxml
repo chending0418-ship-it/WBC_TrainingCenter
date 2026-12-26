@@ -1,5 +1,6 @@
 <view class="page-shell">
-  <view class="screen-heading"><text class="page-title">家长关联</text><button size="mini" class="button quiet row-action" bindtap="toggle" disabled="{{busy}}">{{adding ? '返回列表' : '新增关联'}}</button></view>
+  <view class="screen-heading"><text class="page-title">队员</text><button size="mini" class="button quiet row-action" bindtap="toggle" disabled="{{busy}}">{{adding ? '返回列表' : '新增关联'}}</button></view>
+  <roster-tabs wx:if="{{!adding}}" active="links"/>
   <view wx:if="{{error}}" class="form-error">{{error}}</view>
   <block wx:if="{{adding}}">
     <guardian-search bind:pick="pickedGuardian" disabled="{{busy}}"/>
