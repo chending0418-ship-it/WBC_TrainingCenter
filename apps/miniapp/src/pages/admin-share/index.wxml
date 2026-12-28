@@ -19,15 +19,20 @@
       <image class="cover" src="{{imageUrl}}" mode="widthFix"/>
       <view class="footer">小程序</view>
     </view>
-    <view class="hint">{{showingPoster ? '分享后，家长可长按识码查看最新余位。' : '可直接分享卡片，也可生成带小程序码的图片。'}}</view>
+    <view class="hint">{{showingPoster ? '保存或分享原图，家长可长按识码查看最新余位。' : '可直接分享卡片，也可生成带小程序码的图片。'}}</view>
     <view wx:if="{{imageError}}" class="form-error">{{imageError}}</view>
+    <view wx:if="{{showingPoster && album}}" class="album-help">
+      <view>{{album.message}}</view>
+      <button wx:if="{{album.setting}}" size="mini" class="button quiet album-setting" bindtap="albumSettings">{{album.setting === 'system' ? '打开手机设置' : '打开小程序设置'}}</button>
+    </view>
     <view class="section-actions form-actions">
-      <button size="mini" class="button quiet back" bindtap="back">返回排课</button>
       <block wx:if="{{showingPoster}}">
-        <button class="button quiet" bindtap="showCard">返回卡片</button>
+        <button size="mini" class="button quiet back" bindtap="showCard">返回卡片</button>
+        <button class="button quiet save-poster" bindtap="savePoster" loading="{{saving}}" disabled="{{saving}}">{{saving ? '处理中' : '保存到相册'}}</button>
         <button class="button" bindtap="sharePoster">分享图片</button>
       </block>
       <block wx:else>
+        <button size="mini" class="button quiet back" bindtap="back">返回排课</button>
         <button class="button quiet" bindtap="previewPoster" disabled="{{drawing}}" loading="{{drawing}}">{{drawing ? '生成中' : '生成分享图'}}</button>
         <button class="button" open-type="share">分享卡片</button>
       </block>

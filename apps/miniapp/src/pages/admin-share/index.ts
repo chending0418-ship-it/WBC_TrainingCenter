@@ -1,12 +1,14 @@
 import type { CourseCard } from '../../../../../packages/shared/contracts.js';
 import { lessonLabels, renderCover, renderPoster } from '../../lib/course-card';
+import { openAlbumSetting, savePosterToAlbum, type AlbumFeedback } from '../../lib/poster-album';
 import { coursePath } from '../../lib/course-share';
 import { allowPage, currentRole } from '../../lib/session';
 import { staffApi } from '../../lib/staff';
 import { RequestError } from '../../lib/request';
 
 Page({
-  data: { title: '', imageUrl: '', notice: '', error: '', poster: '', showingPoster: false, drawing: false, imageError: '' },
+  data: { title: '', imageUrl: '', notice: '', error: '', poster: '', showingPoster: false, drawing: false, imageError: '',
+    saving: false, album: null as AlbumFeedback | null },
   id: '', key: '', ready: false, sequence: 0, expires: 0,
   timer: undefined as ReturnType<typeof setTimeout> | undefined,
   onLoad(options) { this.id = options.id || ''; },
@@ -23,7 +25,7 @@ Page({
     this.sequence++;
     clearTimeout(this.timer);
     this.key = '';
-    this.setData({ imageUrl: '', error: '', notice: '', poster: '', showingPoster: false, drawing: false, imageError: '' });
+    this.setData({ imageUrl: '', error: '', notice: '', poster: '', showingPoster: false, drawing: false, imageError: '', saving: false, album: null });
   },
   canvas() {
     return new Promise<WechatMiniprogram.Canvas>((resolve, reject) =>
@@ -76,7 +78,21 @@ Page({
       if (active()) this.setData({ drawing: false });
     }
   },
-  showCard() { this.setData({ showingPoster: false }); },
+  showCard() { this.setData({ showingPoster: false, album: null }); },
+  savePoster() { void this.albumAction(false); },
+  albumSettings() { void this.albumAction(true); },
+  async albumAction(settings: boolean) {
+    const { poster, showingPoster, saving, album } = this.data;
+    if (!poster || !showingPoster || saving || !allowPage('ADMIN')) return;
+    const setting = settings ? album?.setting : undefined;
+    if (settings && !setting) return;
+    const sequence = this.sequence;
+    this.setData({ saving: true, album: null });
+    const feedback = await (setting ? openAlbumSetting(setting) : savePosterToAlbum(poster));
+    if (sequence !== this.sequence || currentRole() !== 'ADMIN') return;
+    this.setData({ saving: false, album: this.data.showingPoster ? feedback : null });
+    if (!feedback) wx.showToast({ title: '已保存到相册', icon: 'success' });
+  },
   sharePoster() {
     const path = this.data.poster;
     if (!path || !this.key || !allowPage('ADMIN')) return;
