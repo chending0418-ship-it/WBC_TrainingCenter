@@ -1,6 +1,7 @@
 import type { messageBody } from './subscription-config.ts';
 
 export interface MessageClient {
+  courseCode?: (key: string, version: 'develop' | 'trial' | 'release') => Promise<string>;
   createActivity?: (openId: string) => Promise<string>;
   token(): Promise<string>;
   invalidate(token: string): void;
@@ -34,6 +35,27 @@ export function wechatMessageClient(appId: string, secret: string, request = fet
     },
     invalidate(token) {
       if (cached?.value === token) { cached = undefined; forceRefresh = true; }
+    },
+    async courseCode(key, version) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const token = await this.token();
+        const url = new URL('https://api.weixin.qq.com/wxa/getwxacodeunlimit');
+        url.searchParams.set('access_token', token);
+        const response = await request(url, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(5000),
+          body: JSON.stringify({ scene: key, page: 'pages/shared-class/index', env_version: version,
+            check_path: version === 'release', width: 430 })
+        });
+        if (!response.ok) break;
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (bytes.length > 512 * 1024) break;
+        if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return bytes.toString('base64');
+        if (bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return bytes.toString('base64');
+        const error = JSON.parse(bytes.toString('utf8'));
+        if (![40001, 40014, 42001].includes(Number(error?.errcode))) break;
+        this.invalidate(token);
+      }
+      throw Error('WeChat code unavailable');
     },
     async createActivity(openId) {
       for (let attempt = 0; attempt < 2; attempt++) {

@@ -4,7 +4,7 @@
   <block wx:elif="{{error}}">
     <text class="page-title">无法打开这张卡片</text>
     <view class="message">{{error}}</view>
-    <button class="button" bindtap="refresh">重试</button>
+    <button wx:if="{{retryable}}" size="mini" class="button" bindtap="refresh">重试</button>
   </block>
   <block wx:elif="{{result.state === 'CLOSED' || result.state === 'STARTED'}}">
     <text class="page-title">{{result.state === 'CLOSED' ? '班次已停开' : '已开课'}}</text>
@@ -30,10 +30,10 @@
       </view>
     </block>
     <text wx:else class="page-title">新课通知</text>
-    <button wx:if="{{result.state === 'FULL'}}" class="button" disabled>已满员</button>
+    <button size="mini" wx:if="{{result.state === 'FULL'}}" class="button" disabled>已满员</button>
     <block wx:elif="{{!role}}">
       <view class="message">登录后，已通过审核的家长可查看详情并为队员预约。</view>
-      <button class="button" loading="{{busy}}" disabled="{{busy}}" bindtap="login">成员登录</button>
+      <button size="mini" class="button" loading="{{busy}}" disabled="{{busy}}" bindtap="login">成员登录</button>
     </block>
     <block wx:elif="{{role === 'PARENT'}}">
       <block wx:if="{{!result.member}}">
@@ -41,9 +41,9 @@
         <navigator class="button" url="/pages/family/index">查看申请</navigator>
       </block>
       <navigator wx:elif="{{result.state === 'BOOKED'}}" class="button" open-type="switchTab" url="/pages/bookings/index">查看我的预约</navigator>
-      <button wx:else class="button" disabled="{{busy}}" bindtap="book">预约课程</button>
+      <button size="mini" wx:else class="button" disabled="{{busy}}" bindtap="book">预约课程</button>
     </block>
     <view wx:else class="message">当前为{{role === 'ADMIN' ? '俱乐部管理员' : '教练'}}身份。</view>
   </block>
-  <button class="button quiet" bindtap="home">{{role === 'ADMIN' ? '返回工作台' : role === 'COACH' ? '查看授课日程' : role ? '查看课表' : '查看本周课表'}}</button>
+  <button size="mini" class="button quiet" bindtap="home">{{role === 'ADMIN' ? '返回工作台' : role === 'COACH' ? '查看授课日程' : role ? '查看课表' : '查看本周课表'}}</button>
 </view>
