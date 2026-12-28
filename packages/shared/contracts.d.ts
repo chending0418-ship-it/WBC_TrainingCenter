@@ -359,9 +359,9 @@ export interface ConversionPreview {
 export type CreatedClasses = { count: number; created?: { id: string; startsAt: string }[] };
 export type SharedCourse = Required<PublicCourse> & { trainingPlan?: string; points?: number };
 export type CourseCard = {
-  key: string; activityId: string; currentWeek: boolean; course: SharedCourse;
+  key: string; activityId?: string; currentWeek: boolean; course: SharedCourse;
 };
 export type CourseLanding = {
   state: 'CLOSED' | 'STARTED' | 'FULL' | 'OPEN' | 'RESTRICTED' | 'BOOKED';
-  member: boolean; changed?: boolean; course?: SharedCourse;
+  member: boolean; changed?: boolean; currentWeek?: boolean; course?: SharedCourse;
 };

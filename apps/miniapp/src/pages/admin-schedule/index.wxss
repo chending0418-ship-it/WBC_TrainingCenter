@@ -112,5 +112,8 @@
 .agenda-details .conversion-entry { margin:10px 0; text-align:center; }
 
 .share-saved { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; background: white; border: 1px solid #ded5d3; border-radius: 10px; margin-bottom: 12px; }
-.share-saved .button { flex: none; width: auto; margin: 0; display: flex; align-items: center; padding: 8px 14px; white-space: nowrap; }
+.share-saved > view:first-child { min-width: 0; }
+.share-saved picker { flex: none; }
+.share-saved .button, .share-saved button.button { flex: none; width: auto; margin: 0; display: flex; align-items: center; padding: 8px 14px; white-space: nowrap; }
 .share-saved .muted { margin-top: 4px; overflow-wrap: anywhere; }
+.agenda-line button.button.share-action { flex: none; width: auto; margin: 4px 0 0 auto; padding: 5px 10px; min-height: 34px; font-size: 13px; }

@@ -222,7 +222,8 @@ export async function roleRequest<T>(role: SessionRole, path: string, method: Me
         invalidatePublicRead(publicSchedulePath);
     }
   };
-  const mutation = method !== 'GET' && !path.endsWith('/quote') && path !== '/api/admin/course-share' && path !== '/api/course-share/open';
+  const mutation = method !== 'GET' && !path.endsWith('/quote') && path !== '/api/admin/course-share' &&
+    path !== '/api/admin/course-share/code' && path !== '/api/course-share/open';
   try {
     const result = method === 'GET' && !data ? await cache.read(cacheKey(path, playerId), perform) : await perform();
     if (session !== active) throw new RequestError('NOT_AUTHORIZED', '登录身份已切换', 401);

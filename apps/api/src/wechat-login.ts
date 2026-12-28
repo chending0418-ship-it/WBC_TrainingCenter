@@ -2,12 +2,11 @@ import { ApiError } from './booking.ts';
 
 export interface WechatLoginConfig {
   appId: string;
-  exchangeSession?: (code: string) => Promise<{ openId: string; sessionKey?: string }>;
   exchangeCode: (code: string) => Promise<string>;
 }
 
 export function wechatLoginConfig(appId: string, secret: string, request = fetch): WechatLoginConfig {
-  async function exchangeSession(code: string) {
+  async function exchangeCode(code: string) {
     const url = new URL('https://api.weixin.qq.com/sns/jscode2session');
     url.search = new URLSearchParams({
       appid: appId, secret, js_code: code, grant_type: 'authorization_code'
@@ -30,8 +29,7 @@ export function wechatLoginConfig(appId: string, secret: string, request = fetch
         !('openid' in payload) || typeof payload.openid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(payload.openid)) {
       throw new ApiError(502, 'WECHAT_UNAVAILABLE', '微信登录服务暂不可用，请重试');
     }
-    const sessionKey = 'session_key' in payload && typeof payload.session_key === 'string' ? payload.session_key : undefined;
-    return { openId: payload.openid, sessionKey };
+    return payload.openid;
   }
-  return { appId, exchangeSession, async exchangeCode(code) { return (await exchangeSession(code)).openId; } };
+  return { appId, exchangeCode };
 }

@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { openDatabase, seedDemo } from '../src/database.ts';
@@ -12,16 +12,23 @@ async function fixture(t: TestContext, offline = false) {
   const db = openDatabase(':memory:');
   let now = new Date('2030-12-31T00:00:00.000Z');
   seedDemo(db, now);
-  const sessionKey = randomBytes(16);
+  const codes: Record<string, unknown>[] = [];
   db.exec(`INSERT INTO wechat_accounts(user_id,app_id,open_id,is_admin) VALUES
     ('parent','wbc','parent',0),('other-parent','wbc','other-parent',0),('new-parent','wbc','admin',1)`);
   const senders: string[] = [];
-  const request = async (input: Parameters<typeof fetch>[0]) => {
+  const request = async (input: Parameters<typeof fetch>[0], options?: RequestInit) => {
     const url = new URL(String(input));
     if (url.pathname === '/sns/jscode2session') return Response.json({
-      openid: url.searchParams.get('js_code'), session_key: sessionKey.toString('base64')
+      openid: url.searchParams.get('js_code')
     });
     if (url.pathname === '/cgi-bin/stable_token') return Response.json({ access_token: 'test-token', expires_in: 3600 });
+    if (url.pathname === '/wxa/getwxacodeunlimit') {
+      assert.equal(options?.method, 'POST');
+      assert.equal(url.searchParams.get('access_token'), 'test-token');
+      codes.push(JSON.parse(String(options?.body)));
+      if (offline) return Response.json({ errcode: 41030 });
+      return new Response(new Uint8Array([255,216,255,0,255,217]));
+    }
     assert.equal(url.pathname, '/cgi-bin/message/wxopen/activityid/create');
     assert.equal(url.searchParams.get('access_token'), 'test-token');
     senders.push(url.searchParams.get('openid')!);
@@ -36,7 +43,6 @@ async function fixture(t: TestContext, offline = false) {
     const result = await app.inject({ url, method: 'POST', payload,
       headers: token ? { authorization: 'Bearer ' + token } : {} });
     assert.equal(result.statusCode, status, result.body);
-    assert.ok(!result.body.includes(sessionKey.toString('base64')));
     return result.json();
   }
   async function login(code: string, role: string) {
@@ -46,17 +52,11 @@ async function fixture(t: TestContext, offline = false) {
   const admin = await login('admin','ADMIN');
   const parent = await login('parent','PARENT');
   const create = (input = plan) => post('/api/admin/classes', input, admin);
-  const share = (id: string, token = admin, status = 200) => post('/api/admin/course-share', { id }, token, status);
-  async function proof(card: { key: string; activityId: string }, code = 'parent', appid = 'wbc') {
-    const { challenge } = await post('/api/course-share/session', { key: card.key, code });
-    const iv = randomBytes(16);
-    const cipher = createCipheriv('aes-128-cbc', sessionKey, iv);
-    const payload = JSON.stringify({ activityId: card.activityId, watermark: { appid, timestamp: now.getTime() / 1000 } });
-    const encryptedData = Buffer.concat([cipher.update(payload), cipher.final()]).toString('base64');
-    return { challenge, iv: iv.toString('base64'), encryptedData };
-  }
-  const open = (body: object, token = '', status = 200) => post('/api/course-share/open', body, token, status);
-  return { db, post, admin, parent, create, share, proof, open, login, senders,
+  const share = (id: string, token = admin, status = 200) => post('/api/admin/course-share', { id, mode: 'standard' }, token, status);
+  const open = (card: { key: string }, token = '', status = 200) => post('/api/course-share/open', { key: card.key }, token, status);
+  const code = (key: string, version = 'trial', token = admin, status = 200) =>
+    post('/api/admin/course-share/code', { key, version }, token, status);
+  return { db, post, admin, parent, create, share, open, login, senders, code, codes,
     advance: (hours: number) => { now = new Date(now.getTime() + hours * 3600000); } };
 }
 
@@ -76,7 +76,7 @@ test('一次与周期排课精确返回新建班次，幂等重试不重建，�
   await share(String(db.prepare('SELECT id FROM class_templates').get()!.id), undefined, 409);
 });
 
-test('仅当前管理员可准备卡片，微信绑定发起账号，撤权和角色切换立即生效', async t => {
+test('仅小程序当前管理员可发起分享，无需微信活动，撤权和角色切换立即生效', async t => {
   const { admin, parent, share, post, db, senders, login } = await fixture(t);
   const id = '2030-12-31-strength';
   const web = await post('/wbctraining/admin/api/session', { password: 'isolated' });
@@ -84,53 +84,88 @@ test('仅当前管理员可准备卡片，微信绑定发起账号，撤权和�
     await share(id, token, 401);
   assert.equal(senders.length, 0);
   const card = await share(id);
-  assert.deepEqual(senders, ['admin']);
+  assert.deepEqual(senders, []);
+  assert.equal(card.activityId, undefined);
+  assert.match(card.key, /^[a-zA-Z0-9_-]{32}$/);
   assert.equal(card.course.classKind, 'SMALL');
   assert.ok(!('trainingPlan' in card.course || 'attendees' in card.course || 'points' in card.course));
   await post('/api/auth/role', { role: 'PARENT' }, admin);
   await share(id, admin, 401);
   db.exec("UPDATE wechat_accounts SET is_admin=0 WHERE open_id='admin'");
-  await post('/api/course-share/session', { key: card.key, code: 'parent' }, '', 403);
+  await post('/api/course-share/open', { key: card.key }, '', 403);
 });
 
-test('无票据、错误活动、错误应用、重复使用和过期均不能打开', async t => {
-  const { open, share, proof, post, advance } = await fixture(t);
+test('普通卡片可重复转发、扫码打开，班次 ID、伪造或过期链接无效', async t => {
+  const { open, share, post, advance, db } = await fixture(t);
   const card = await share('2030-12-31-stability');
-  await post('/api/course-share/session', { key: 'forged', code: 'parent' }, '', 403);
-  await open({ valid: true, challenge: 'forged' }, '', 403);
-  await open(await proof({ ...card, activityId: 'wrong' }), '', 403);
-  await open(await proof(card, 'parent', 'wrong'), '', 403);
-  const payload = await proof(card);
-  assert.equal((await open(payload)).state, 'OPEN');
-  await open(payload, '', 403);
-  const old = await proof(card);
-  advance(1);
-  const fresh = await proof(card);
-  await open({ ...old, challenge: fresh.challenge }, '', 403);
-  await open(old, '', 403);
+  await open({ key: 'forged' }, '', 403);
+  await open({ key: card.course.id }, '', 403);
+  await post('/api/course-share/open', { id: card.course.id }, '', 400);
+  for (let n = 0; n < 3; n++) assert.equal((await open(card)).course.id, card.course.id);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM operation_events WHERE route='/api/course-share/session'").get()?.n, 0);
   advance(120 * 24);
-  await post('/api/course-share/session', { key: card.key, code: 'parent' }, '', 403);
+  await open(card, '', 403);
+});
+
+test('旧卡可在新客户端直接打开，兼容旧客户端的一次性登录回执和身份匹配', async t => {
+  const { open, post, admin, parent, advance, senders } = await fixture(t);
+  const card = await post('/api/admin/course-share', { id: '2030-12-31-stability' }, admin);
+  assert.ok(card.activityId);
+  assert.deepEqual(senders, ['admin']);
+  assert.equal((await open(card)).state, 'OPEN');
+  const session = (code: string) => post('/api/course-share/session', { key: card.key, code });
+  const payload = await session('parent');
+  assert.equal((await post('/api/course-share/open', { ...payload, encryptedData: 'legacy', iv: 'legacy' }, parent)).member, true);
+  await post('/api/course-share/open', payload, parent, 403);
+  assert.equal((await post('/api/course-share/open', await session('visitor'), parent)).member, false);
+  const expired = await session('parent');
+  advance(1);
+  await post('/api/course-share/open', expired, '', 403);
+});
+
+test('带码图片与卡片指向同一节课，按版本取码，拒绝跨管理员、停开和未授权操作', async t => {
+  const { code, codes, share, open, db, parent, login } = await fixture(t);
+  const card = await share('2030-12-31-strength');
+  await code(card.key, 'bad', undefined, 400);
+  await code(card.key, 'trial', parent, 401);
+  await code('forged', 'trial', undefined, 403);
+  db.exec("UPDATE wechat_accounts SET is_admin=1 WHERE open_id='other-parent'");
+  await code(card.key, 'trial', await login('other-parent', 'ADMIN'), 403);
+  assert.equal(codes.length, 0);
+  db.prepare("UPDATE class_sessions SET venue='三号道' WHERE id=?").run(card.course.id);
+  for (const version of ['trial', 'release', 'develop']) {
+    const result = await code(card.key, version);
+    assert.equal(result.course.venue, '三号道');
+    assert.ok(!('trainingPlan' in result.course || 'points' in result.course));
+    assert.ok(result.image);
+    const body = codes.at(-1)!;
+    assert.deepEqual(body, { scene: card.key, page: 'pages/shared-class/index', env_version: version, check_path: version === 'release', width: 430 });
+    assert.equal((await open({ key: String(body.scene) })).course.id, card.course.id);
+  }
+  db.prepare("UPDATE class_sessions SET status='CLOSED' WHERE id=?").run(card.course.id);
+  await code(card.key, 'trial', undefined, 409);
+  assert.equal(codes.length, 3);
 });
 
 test('收卡按当前关联权限只读一节，访客不建账户，跨周隐藏安排', async t => {
-  const { db, open, create, share, proof, parent, login } = await fixture(t);
+  const { db, open, create, share, parent, login } = await fixture(t);
   const card = await share((await create()).created[0].id);
-  const guest = await open(await proof(card, 'visitor'));
+  const guest = await open(card);
   assert.equal(guest.member, false);
   assert.equal(guest.course.title, plan.title);
   assert.ok(!('points' in guest.course || 'trainingPlan' in guest.course));
   assert.equal(db.prepare("SELECT 1 FROM wechat_accounts WHERE open_id='visitor'").get(), undefined);
-  assert.equal((await open(await proof(card), parent)).course.trainingPlan, plan.trainingPlan);
-  assert.equal((await open(await proof(card, 'visitor'), parent)).member, false);
+  assert.equal((await open(card, parent)).course.trainingPlan, plan.trainingPlan);
+  assert.equal((await open(card, await login('visitor', 'PARENT'))).member, false);
   const later = await share('2031-01-06-stability');
   assert.equal(later.currentWeek, false);
-  assert.deepEqual(await open(await proof(later)), { state: 'RESTRICTED', member: false });
-  assert.equal((await open(await proof(later, 'admin'), await login('admin','PARENT'))).state, 'RESTRICTED');
-  assert.equal((await open(await proof(later), parent)).course.id, '2031-01-06-stability');
+  assert.deepEqual(await open(later), { state: 'RESTRICTED', member: false });
+  assert.equal((await open(later, await login('admin','PARENT'))).state, 'RESTRICTED');
+  assert.equal((await open(later, parent)).course.id, '2031-01-06-stability');
 });
 
 test('余位按实时预约变化，保留原预核和申请，满员或停开后旧卡不可再约', async t => {
-  const { post, parent, open, create, share, proof, db } = await fixture(t);
+  const { post, parent, open, create, share, db } = await fixture(t);
   const id = (await create()).created[0].id;
   const card = await share(id);
   assert.equal(card.course.capacity - card.course.bookedCount, 5);
@@ -138,36 +173,39 @@ test('余位按实时预约变化，保留原预核和申请，满员或停开�
   const quote = await post('/api/bookings/quote', selection, parent);
   const booking = await post('/api/bookings', { ...selection, requestKey: 'book', expectedRevision: quote.revision }, parent);
   assert.equal(booking.status, 'PENDING');
-  assert.equal((await open(await proof(card), parent)).state, 'BOOKED');
-  const guest = await open(await proof(card));
+  assert.equal((await open(card, parent)).state, 'BOOKED');
+  const guest = await open(card);
   assert.equal(guest.course.capacity - guest.course.bookedCount, 4);
   assert.equal(guest.changed, false);
   db.prepare("UPDATE class_sessions SET venue='二号道',capacity=1 WHERE id=?").run(id);
-  const full = await open(await proof(card));
+  const full = await open(card);
   assert.equal(full.changed, true);
   assert.equal(full.state, 'FULL');
   await share(id, undefined, 409);
   db.prepare("UPDATE class_sessions SET status='CLOSED' WHERE id=?").run(id);
-  assert.equal((await open(await proof(card))).state, 'CLOSED');
+  assert.equal((await open(card)).state, 'CLOSED');
   await share(id, undefined, 409);
 });
 
 test('删除和已开课班次不允许新发，旧卡显示最新状态', async t => {
-  const { share, db, open, proof, advance } = await fixture(t);
+  const { share, db, open, advance } = await fixture(t);
   const id = '2030-12-31-strength';
   const card = await share(id);
   advance(3);
-  assert.equal((await open(await proof(card))).state, 'STARTED');
+  assert.equal((await open(card)).state, 'STARTED');
   await share(id, undefined, 409);
   db.prepare("UPDATE class_sessions SET deleted_at=starts_at WHERE id=?").run(id);
-  assert.equal((await open(await proof(card))).state, 'CLOSED');
+  assert.equal((await open(card)).state, 'CLOSED');
   await share(id, undefined, 409);
 });
 
-test('私密活动创建失败时没有可发卡片，已保存的排课不回滚', async t => {
-  const { create, db, share } = await fixture(t, true);
+test('微信活动及取码失败时普通卡片仍可转发，保留排课', async t => {
+  const { create, db, share, code, open, admin, post } = await fixture(t, true);
   const id = (await create()).created[0].id;
-  assert.equal((await share(id, undefined, 503)).code, 'SHARING_UNAVAILABLE');
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM course_shares').get()?.n, 0);
+  const card = await share(id);
+  await post('/api/admin/course-share', { id }, admin, 503);
+  assert.equal((await code(card.key, 'trial', undefined, 503)).code, 'CODE_UNAVAILABLE');
+  assert.equal((await open(card)).course.id, id);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM course_shares').get()?.n, 1);
   assert.equal(db.prepare('SELECT title FROM class_sessions WHERE id=?').get(id)?.title, plan.title);
 });

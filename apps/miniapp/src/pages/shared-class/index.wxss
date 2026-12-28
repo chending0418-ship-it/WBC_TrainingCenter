@@ -9,3 +9,5 @@
 .sheet .card-title { margin-top: 6px; }
 .plan { white-space: pre-wrap; margin: 8px 0; line-height: 1.7; }
 .button.quiet { border: 0; background: transparent; margin-top: 10px; }
+.page-shell { display: flex; flex-direction: column; }
+.page-shell button.button, .page-shell navigator.button { align-self: flex-end; width: auto; max-width: 100%; margin-left: 0; margin-right: 0; }
