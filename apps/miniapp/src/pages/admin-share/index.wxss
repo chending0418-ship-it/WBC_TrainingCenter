@@ -10,3 +10,5 @@
 .form-actions button.button { display: inline-flex; align-items: center; justify-content: center; width: auto; margin: 0; min-height: 42px; }
 .form-actions button.button.back { margin-right: auto; border: 0; background: transparent; padding: 8px 0; }
 @media (max-width: 350px) { .form-actions button.button { padding: 8px 10px; } }
+.album-help { margin-top: 12px; font-size: 14px; color: #761f32; }
+.album-help button.album-setting { display: block; width: fit-content; margin: 6px 0 0 auto; padding: 7px 12px; }
