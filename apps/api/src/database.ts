@@ -81,6 +81,22 @@ export function openDatabase(path: string): DatabaseSync {
     CREATE INDEX IF NOT EXISTS course_shares_expiry ON course_shares(expires_at);
     PRAGMA user_version=29;`);
   });
+  if (Number(db.prepare('PRAGMA user_version').get()?.user_version) < 30) transaction(db, () => {
+    if (Number(db.prepare('PRAGMA user_version').get()?.user_version) >= 30) return;
+    // Notice data is derived from a class snapshot. Recurring sessions may be removed independently.
+    db.exec(`CREATE TABLE IF NOT EXISTS training_notice_drafts (
+      class_id TEXT NOT NULL, fingerprint TEXT NOT NULL, draft TEXT NOT NULL, created_at TEXT NOT NULL,
+      PRIMARY KEY (class_id, fingerprint)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS training_notice_edits (
+      class_id TEXT NOT NULL, fingerprint TEXT NOT NULL, items TEXT NOT NULL, revision TEXT NOT NULL,
+      PRIMARY KEY (class_id, fingerprint)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS training_notice_images (
+      courses TEXT PRIMARY KEY, revisions TEXT NOT NULL UNIQUE, layer BLOB NOT NULL, saved_at TEXT NOT NULL
+    ) STRICT;
+    PRAGMA user_version=30;`);
+  });
   return db;
 }
 
