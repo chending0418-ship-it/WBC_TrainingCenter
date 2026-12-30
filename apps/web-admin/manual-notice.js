@@ -2,13 +2,14 @@ import { field, html, mondayOfWeek } from './ui.js';
 import { drawTrainingNotice } from './notice-renderer.js';
 import { png } from './notice-storage.js';
 import { bindItems, itemFields, thumbnail, downloadImage } from './training-notice.js';
+import { bindNoticeCoaches } from './notice-coaches.js';
 
 const emptyItem = () => ({ title: '', details: [] });
 const newPeriod = () => ({ start: '', end: '', items: [emptyItem()] });
 const hasContent = period => period.items.some(item => item.title.trim() || item.details.some(line => line.trim()));
 
 export function freshNotice(date) {
-  return { title: '', date, venue: '', coachName: '', trainingPlan: '', periods: [newPeriod()],
+  return { title: '', date, venue: '', coaches: [], trainingPlan: '', periods: [newPeriod()],
     source: '', warning: '', edited: false, single: false };
 }
 
@@ -42,7 +43,7 @@ export function noticeData(draft) {
   const title = draft.title.trim();
   const date = draft.date >= '1900-01-01' && mondayOfWeek(draft.date) ? draft.date : '';
   const venue = draft.venue.trim();
-  const coachName = draft.coachName.split(/[、,，;；]/).map(name => name.trim()).filter(Boolean).join('、');
+  const coachName = draft.coaches.map(c => c.name).join('、');
   const instant = time => time && date ? date + 'T' + time + ':00+08:00' : '';
   const lessons = draft.periods.map(({ start, end, items }) => ({
     title: title || '训练通知', date, venue: venue || '待填写', coachName: coachName || '待填写',
@@ -50,18 +51,33 @@ export function noticeData(draft) {
     items: items.map(item => ({ title: item.title.trim(), details: item.details.map(s => s.trim()).filter(Boolean) }))
   }));
   const error = !title ? '请填写通知标题。' : !date ? '请选择训练日期。' : !venue ? '请填写训练场地。' :
-    !coachName ? '请填写教练员。' : checkTimes(draft.periods) ||
+    !coachName ? '请选择教练员。' : checkTimes(draft.periods) ||
     (lessons.some(lesson => lesson.items.some(item => !item.title)) ? '请填写训练项目名称，或粘贴原稿进行智能整理。' : '');
   for (const lesson of lessons) lesson.items = lesson.items.filter(item => item.title);
   return { lessons, error };
 }
 
-export function openManualNotice(ctx, root, draft, initialDate) {
+export function noticeSnapshot(draft) {
+  const { lessons } = noticeData(draft);
+  return {
+    title: draft.title.trim(), date: draft.date, venue: draft.venue.trim(),
+    coaches: draft.coaches.map(({ id, name }) => ({ id, name })),
+    trainingPlan: cleanPlan(draft.trainingPlan),
+    periods: draft.periods.map(({ start, end }, i) => ({ start, end, items: lessons[i].items })),
+    source: draft.source, warning: draft.warning, edited: draft.edited, single: draft.single
+  };
+}
+
+export function openManualNotice(ctx, root, record, choices, onSaved) {
+  const { draft } = record;
+  const initialDate = draft.date;
+  const heading = () => record.revision ? '编辑训练通知' : '新增训练通知';
+  let baseline = record.revision ? JSON.stringify(noticeSnapshot(draft)) : '';
   const dialog = document.createElement('dialog');
   dialog.className = 'training-notice manual-notice';
-  dialog.setAttribute('aria-label', '新增训练通知');
+  dialog.setAttribute('aria-label', heading());
   dialog.innerHTML = html`
-    <header><div><h2>新增训练通知</h2>
+    <header><div><h2>${heading()}</h2>
       <div class="secondary">独立生成图片，不会新增或修改排课。</div></div>
       <button class="txt" data-close>关闭</button></header>
     <div class="notice-body">
@@ -70,7 +86,7 @@ export function openManualNotice(ctx, root, draft, initialDate) {
           ${field('通知标题', 'title', draft.title, { maxLength: 50, placeholder: '如 U10 训练计划' })}
           ${field('训练日期', 'date', draft.date, { type: 'date', min: '1900-01-01', max: '9999-12-31' })}
           ${field('训练场地', 'venue', draft.venue, { maxLength: 50, placeholder: '输入训练场地' })}
-          ${field('教练员', 'coachName', draft.coachName, { placeholder: '多人用顿号分隔' })}
+          <div data-notice-coaches></div>
         </div>
         <div data-times></div>
         <div class="manual-plan">
@@ -88,9 +104,11 @@ export function openManualNotice(ctx, root, draft, initialDate) {
         <div class="notice-warning" role="alert" data-check hidden></div>
       </div>
     </div>
-    <footer><button class="txt" data-reset>清空重填</button>
+    <footer><button class="txt" data-reset ${record.revision ? 'hidden' : ''}>清空重填</button>
+      <button class="txt" data-copy hidden>另存为新通知</button>
       <span class="secondary" role="status"></span>
-      <button class="wb" data-download disabled>下载图片</button></footer>
+      <button class="wb outline" data-save-manual disabled>保存通知</button>
+      <button class="wb" data-download disabled>保存并下载</button></footer>
   `.value;
   const get = selector => dialog.querySelector(selector);
   const editor = get('.notice-editor');
@@ -98,6 +116,10 @@ export function openManualNotice(ctx, root, draft, initialDate) {
   const planStatus = get('[data-plan-status]');
   const check = get('[data-check]');
   const download = get('[data-download]');
+  const save = get('[data-save-manual]');
+  const close = get('[data-close]');
+  const reset = get('[data-reset]');
+  const copy = get('[data-copy]');
   const organize = get('[data-organize]');
   const zoom = get('[data-zoom]');
   const paper = get('.notice-paper');
@@ -105,7 +127,19 @@ export function openManualNotice(ctx, root, draft, initialDate) {
     trainingPlan: cleanPlan(draft.trainingPlan), periods: draft.periods.map(({ start, end }) => ({ start, end }))
   });
   const current = () => ctx.active() && dialog.open && dialog.isConnected;
-  let generation = 0, timer, canvas, ready, request, exporting = false;
+  let generation = 0, timer, canvas, ready, request, busy = false;
+  const changedSinceSave = () => !baseline || baseline !== JSON.stringify(noticeSnapshot(draft));
+  function controls() {
+    const changed = changedSinceSave();
+    save.disabled = busy || !ready || !changed;
+    save.textContent = !record.revision ? '保存通知' : changed ? '保存修改' : '已保存';
+    download.disabled = busy || !ready;
+    download.textContent = changed ? '保存并下载' : '下载图片';
+  }
+  function lock(value) {
+    busy = editor.inert = close.disabled = reset.disabled = copy.disabled = value;
+    controls();
+  }
 
   function display() {
     zoom.disabled = !canvas && !dialog.classList.contains('expanded');
@@ -118,7 +152,7 @@ export function openManualNotice(ctx, root, draft, initialDate) {
     const version = ++generation;
     clearTimeout(timer);
     ready = null;
-    download.disabled = true;
+    controls();
     const plan = inputs();
     const changed = draft.source && draft.source !== JSON.stringify(plan);
     const dateMatch = plan.trainingPlan.match(/(?:^|\D)(\d{1,2})月(\d{1,2})[日号]/);
@@ -148,10 +182,11 @@ export function openManualNotice(ctx, root, draft, initialDate) {
         if (!current() || version !== generation) return;
         canvas = next;
         display();
-        if (!error && !request && !exporting) {
+        if (!error && !request) {
           ready = lessons;
-          download.disabled = false;
-          status.textContent = '仅在当前排课页保留草稿，刷新前请下载图片。';
+          controls();
+          status.textContent = !changedSinceSave() ? '已保存，可在「已存通知」中打开。' :
+            record.revision ? '修改尚未保存。' : '保存后可在排课页的「已存通知」中打开。';
         } else if (request) status.textContent = '正在整理训练项目…';
       } catch (e) {
         if (!current() || version !== generation) return;
@@ -277,32 +312,61 @@ export function openManualNotice(ctx, root, draft, initialDate) {
     display();
     paper.scrollTop = 0;
   };
-  download.onclick = async event => {
-    if (!ready || !current() || exporting || event.detail > 1) return;
-    exporting = true;
-    editor.inert = download.disabled = true;
+  let copyId;
+  async function persist(event, withImage, asCopy = false) {
+    if (!ready || !current() || busy || event.detail > 1) return;
+    lock(true);
+    status.classList.remove('error');
     try {
-      const lessons = ready;
-      const blob = await png(canvas);
-      if (!current() || lessons !== ready) return;
-      downloadImage(blob, lessons[0].date, lessons);
-      status.textContent = '已开始下载图片，可继续修改。';
-    } catch (e) {
-      if (current()) status.textContent = e.message;
+      if (changedSinceSave() || asCopy) {
+        const id = asCopy ? (copyId ??= crypto.randomUUID()) : record.id;
+        const snapshot = noticeSnapshot(draft);
+        status.textContent = '正在保存通知…';
+        const saved = await ctx.write('/manual-notices/' + id, 'PUT', {
+          revision: asCopy ? 0 : record.revision, draft: snapshot
+        });
+        record.id = saved.id;
+        record.revision = saved.revision;
+        baseline = JSON.stringify(snapshot);
+        copyId = undefined;
+        onSaved();
+        if (!current()) return;
+        copy.hidden = reset.hidden = true;
+        get('h2').textContent = heading();
+        dialog.setAttribute('aria-label', heading());
+        status.textContent = '已保存，可在「已存通知」中打开。';
+      }
+      if (withImage) {
+        const blob = await png(canvas);
+        if (!current()) return;
+        downloadImage(blob, ready[0].date, ready);
+        status.textContent = '通知已保存，已开始下载图片。';
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (error.code === 'MANUAL_NOTICE_CHANGED') copy.hidden = false;
+      status.classList.add('error');
+      status.textContent = error.message;
     } finally {
-      exporting = false;
-      editor.inert = false;
-      download.disabled = !ready;
+      lock(false);
     }
-  };
-  get('[data-reset]').onclick = () => {
-    if (!window.confirm('清空这份通知的内容并重新填写？')) return;
+  }
+  download.onclick = event => persist(event, true);
+  save.onclick = event => persist(event, false);
+  copy.onclick = event => persist(event, false, true);
+  reset.onclick = () => {
+    if (record.revision || !window.confirm('清空这份通知的内容并重新填写？')) return;
     Object.assign(draft, freshNotice(initialDate));
     dialog.close();
-    openManualNotice(ctx, root, draft, initialDate);
+    openManualNotice(ctx, root, record, choices, onSaved);
   };
-  get('[data-close]').onclick = () => dialog.close();
+  function canClose() {
+    return !busy && (!record.revision || !changedSinceSave() || window.confirm('修改尚未保存，确定放弃修改并关闭？'));
+  }
+  close.onclick = () => { if (canClose()) dialog.close(); };
+  dialog.oncancel = event => { if (!canClose()) event.preventDefault(); };
   dialog.onclose = () => { clearTimeout(timer); dialog.remove(); };
+  bindNoticeCoaches(ctx, get('[data-notice-coaches]'), choices, draft.coaches, () => preview(0), lock, current);
   showTimes();
   showItems();
   root.append(dialog);

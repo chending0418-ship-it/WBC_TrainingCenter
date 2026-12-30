@@ -113,17 +113,13 @@ function digest(fields: unknown[]) {
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }
 
-function manualInput(body: unknown) {
-  const { trainingPlan, periods } = object(body);
-  if (typeof trainingPlan !== 'string' || !trainingPlan.trim() || trainingPlan.length > 5000) {
-    throw new ApiError(400, 'VALIDATION_ERROR', '请填写训练计划，最多 5000 字。');
-  }
+export function manualPeriods(periods: unknown) {
   if (!Array.isArray(periods) || periods.length < 1 || periods.length > 2) {
     throw new ApiError(400, 'VALIDATION_ERROR', '请填写一个或两个训练时段。');
   }
   const hhmm = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
   let previousEnd = '';
-  const times = periods.map(period => {
+  return periods.map(period => {
     const { start, end } = object(period);
     if (typeof start !== 'string' || typeof end !== 'string' || !hhmm.test(start) || !hhmm.test(end) ||
         start >= end || start < previousEnd) {
@@ -132,7 +128,14 @@ function manualInput(body: unknown) {
     previousEnd = end;
     return { start, end };
   });
-  return { trainingPlan: trainingPlan.trim().replace(/\r\n?/g, '\n'), periods: times };
+}
+
+function manualInput(body: unknown) {
+  const { trainingPlan, periods } = object(body);
+  if (typeof trainingPlan !== 'string' || !trainingPlan.trim() || trainingPlan.length > 5000) {
+    throw new ApiError(400, 'VALIDATION_ERROR', '请填写训练计划，最多 5000 字。');
+  }
+  return { trainingPlan: trainingPlan.trim().replace(/\r\n?/g, '\n'), periods: manualPeriods(periods) };
 }
 
 // A confirmed edit and its image belong to the same full class snapshot.
