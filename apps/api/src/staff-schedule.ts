@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { ClassDraft, ClassPlan, ClassStatus, ManagedClass, ManagedLesson, ManagedTemplate } from '../../../packages/shared/contracts.js';
+import type { ClassDraft, ClassPlan, ClassStatus, AdminAgendaItem, ManagedClass, ManagedTemplate } from '../../../packages/shared/contracts.js';
 import { ApiError, templateAllowsBooking } from './booking.ts';
+import { coachConflict, internalTrainings } from './internal-training.ts';
 import { assignedCoaches, saveExtras, sessionRoster, templateRoster } from './class-coaches.ts';
 import { audit, transaction } from './database.ts';
 import { addDays, dateAt, minuteOfDay, venueDate, weekday } from './time.ts';
@@ -24,14 +25,6 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
     if (capacity > Number(type.max_students) * coachCount) {
       throw new ApiError(400, 'COURSE_TYPE_CAPACITY', '班次容量不能超过所选教练合计可带人数');
     }
-  }
-
-  function conflict(coachId: string, startsAt: string, endsAt: string, exclude = ''): boolean {
-    return !!db.prepare(`
-      SELECT 1 FROM class_coach_assignments a JOIN class_sessions s ON s.id = a.class_id
-      WHERE a.coach_id = ? AND s.status = 'PUBLISHED' AND s.starts_at < ? AND s.ends_at > ? AND s.id <> ?
-      LIMIT 1
-    `).get(coachId, endsAt, startsAt, exclude);
   }
 
   function list(firstDate: string, days = 1): ManagedClass[] {
@@ -59,9 +52,11 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
     });
   }
 
-  function lessons(firstDate: string, days: number): ManagedLesson[] {
+  function lessons(firstDate: string, days: number, includeInternal: boolean): AdminAgendaItem[] {
     const groups = list(firstDate, days).map(row => ({ ...row, type: 'GROUP' as const }));
-    return groups;
+    if (!includeInternal) return groups;
+    return [...groups, ...internalTrainings(db, firstDate, addDays(firstDate, days - 1))]
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   }
 
   function requireFuture(startsAt: string, now: string) {
@@ -93,7 +88,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
         const startsAt = dateAt(date, minute);
         if (startsAt <= now || hasOccurrence.get(id, startsAt)) continue;
         const endsAt = dateAt(date, minute + plan.duration);
-        if (coachIds.some(id => conflict(id, startsAt, endsAt))) {
+        if (coachIds.some(id => coachConflict(db, id, startsAt, endsAt))) {
           if (!strict) continue;
           throw new ApiError(409, 'SCHEDULE_CONFLICT', date + ' 有教练时间冲突，周期排课未保存');
         }
@@ -113,7 +108,7 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
       const startsAt = dateAt(plan.date, plan.startMinute);
       requireFuture(startsAt, now);
       const endsAt = dateAt(plan.date, plan.startMinute + plan.duration);
-      if (coachIds.some(id => conflict(id, startsAt, endsAt))) throw new ApiError(409, 'SCHEDULE_CONFLICT', '该教练在此时段已有课程');
+      if (coachIds.some(id => coachConflict(db, id, startsAt, endsAt))) throw new ApiError(409, 'SCHEDULE_CONFLICT', '该教练在此时段已有课程或内部训练');
       const id = insertClass(plan, startsAt, endsAt);
       audit(db, actor, 'CLASS_CREATED', id, now);
       return { count: 1, created: [{ id, startsAt }] };
@@ -239,8 +234,8 @@ export function staffSchedule(db: DatabaseSync, clock: () => Date,releaseForClos
         `).get(id, endsAt, startsAt);
         if (overlap) throw new ApiError(409, 'SCHEDULE_CONFLICT', '有已报名队员在新时段另有预约，请调整开课时间');
       }
-      if (status === 'PUBLISHED' && coachIds.some(coachId => conflict(coachId, startsAt, endsAt, id))) {
-        throw new ApiError(409, 'SCHEDULE_CONFLICT', '该教练在此时段已有课程');
+      if (status === 'PUBLISHED' && coachIds.some(coachId => coachConflict(db, coachId, startsAt, endsAt, { classId: id }))) {
+        throw new ApiError(409, 'SCHEDULE_CONFLICT', '该教练在此时段已有课程或内部训练');
       }
       db.prepare(`
         UPDATE class_sessions SET coach_id = ?, title = ?, venue = ?, starts_at = ?, ends_at = ?,

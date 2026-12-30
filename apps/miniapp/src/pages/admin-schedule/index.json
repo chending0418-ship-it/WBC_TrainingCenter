@@ -1,1 +1,1 @@
-{ "navigationBarTitleText": "排课" }
+{ "navigationBarTitleText": "排课", "enablePullDownRefresh": true }

@@ -1,5 +1,6 @@
 {
   "navigationBarTitleText": "管理端",
+  "enablePullDownRefresh": true,
   "usingComponents": {
     "subscription-reminder": "/components/subscription-reminder/index"
   }

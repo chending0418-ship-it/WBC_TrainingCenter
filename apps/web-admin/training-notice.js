@@ -1,4 +1,4 @@
-import { html, hours, mondayOfWeek, weekday, weekdays } from './ui.js';
+import { html, hours, mondayOfWeek, weekday, weekdays, weekSchedule } from './ui.js';
 import { drawTrainingNotice } from './notice-renderer.js';
 import { saveNotice } from './notice-storage.js';
 
@@ -18,27 +18,8 @@ function organize(ctx, draft) {
   }).finally(() => { draft.pending = null; });
 }
 
-export function bindTrainingNotices(ctx, root, rows, date, coaches) {
-  const manual = root.querySelector('[data-manual-notice]');
-  const saved = root.querySelector('[data-saved-notices]');
-  let library;
-  async function openManual(savedOnly) {
-    if (!ctx.active() || root.querySelector('dialog[open]')) return;
-    manual.disabled = saved.disabled = true;
-    try {
-      const { manualLibrary } = await import('./manual-library.js');
-      if (ctx.active() && !root.querySelector('dialog[open]')) {
-        library ??= manualLibrary(ctx, root, date, coaches);
-        if (savedOnly) library.browse();
-        else library.create();
-      }
-    } catch { ctx.notice('通知编辑器加载失败，请刷新后重试。'); }
-    finally { manual.disabled = saved.disabled = false; }
-  }
-  manual.onclick = () => openManual(false);
-  saved.onclick = () => openManual(true);
+export function bindTrainingNotices(ctx, root, rows, date, drafts) {
   // Keep in-flight requests and manual changes with this schedule view only.
-  const drafts = new Map();
   function draftFor(row) {
     if (!drafts.has(row.id)) {
       const draft = { row, revision: '', items: [defaultItem(row)] };
@@ -289,7 +270,7 @@ function openNotice(ctx, root, main, matches, draftFor) {
   reload.onclick = () => {
     dialog.close();
     ctx.perform(async () => {
-      await ctx.api('/schedule?view=week&date=' + mondayOfWeek(date), true);
+      await ctx.api(weekSchedule(mondayOfWeek(date)), true);
       ctx.refresh();
     });
   };

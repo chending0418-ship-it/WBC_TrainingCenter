@@ -28,6 +28,8 @@ button.agenda-toggle { width: 100%; justify-content: space-between; padding: 8px
 .week-day { margin: 8px 0 4px; }
 .week-lesson { gap: 12px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid #e9e2df; }
 .week-lesson > text { flex-shrink: 0; }
+.week-lesson > view { min-width: 0; overflow-wrap: anywhere; }
+.week-lesson navigator { flex: none; margin-left: auto; color: #761f32; padding: 8px 0; }
 .week-empty { padding: 12px 0 0; color: #66595c; }
 .shortcuts {
   display: grid;

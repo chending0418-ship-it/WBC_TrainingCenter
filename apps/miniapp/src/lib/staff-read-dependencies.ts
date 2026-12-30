@@ -10,6 +10,8 @@ export function staffReadAffected(writePath: string, readPath: string): boolean 
   if (write === 'class-sessions' && field === 'conversion')
     return ['schedule','classes','bookings','overview','accounts','parents','exports','users'].includes(resource);
   switch (write) {
+    case 'internal-trainings':
+      return resource === 'schedule' && /[?&]includeInternal=1(?:&|$)/.test(readPath);
     case 'announcements': return resource === 'announcements';
     case 'course-types':
       return resource === 'course-types';

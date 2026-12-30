@@ -53,11 +53,11 @@ test('版本 30 升级保留既有班次与通知，重复打开与重启后可�
   const classes = prior.prepare('SELECT * FROM class_sessions ORDER BY id').all();
   prior.close();
   const first = await fixture(t, file);
-  assert.equal(first.db.prepare('PRAGMA user_version').get()?.user_version, 31);
+  assert.equal(first.db.prepare('PRAGMA user_version').get()?.user_version, 32);
   const id = randomUUID();
   const saved = await first.put(id);
   assert.equal(saved.statusCode, 200);
-  assert.deepEqual(saved.json(), { id, draft, revision: 1, updatedAt: clock().toISOString() });
+  assert.deepEqual(saved.json(), { id, draft, scheduled: false, revision: 1, updatedAt: clock().toISOString() });
   assert.equal(saved.headers['cache-control'], 'no-store');
   await first.app.close();
   const { get, put, db } = await fixture(t, file);
@@ -66,7 +66,7 @@ test('版本 30 升级保留既有班次与通知，重复打开与重启后可�
   assert.deepEqual(reopened.json(), saved.json());
   const edit = { ...draft, title: '元旦棒球训练', trainingPlan: '修订稿', periods: [afternoon], single: true };
   const updated = await put(id, 1, edit);
-  assert.deepEqual(updated.json(), { id, draft: edit, revision: 2, updatedAt: clock().toISOString() });
+  assert.deepEqual(updated.json(), { id, draft: edit, scheduled: false, revision: 2, updatedAt: clock().toISOString() });
   assert.deepEqual((await get('/' + id)).json(), updated.json());
   assert.deepEqual(db.prepare('SELECT draft FROM manual_training_notices ORDER BY seq').all()
     .map(row => JSON.parse(String(row.draft))), [draft, edit]);
@@ -143,7 +143,7 @@ test('分页按最近修改的顺序且每条仅出现一次，时间相同或�
   const first = initial.json();
   assert.equal(first.items.length, 10);
   assert.deepEqual(first.items[0], { id: ids[0], title: '修改后', date, venue: draft.venue,
-    coaches, periods: times, revision: 2, updatedAt: clock().toISOString() });
+    coaches, periods: times, scheduled: false, revision: 2, updatedAt: clock().toISOString() });
   assert.equal(typeof first.nextCursor, 'string');
   await put(randomUUID());
   const second = (await get('?cursor=' + first.nextCursor)).json();

@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ClassDraft, ClassPlan, CourseType, ManagedBooking, ManagedUser } from '../../../packages/shared/contracts.js';
 import { ApiError, bookingPrice, bookingStatus, templateAllowsBooking } from './booking.ts';
 import type { bookingService } from './booking.ts';
+import { cancelInternalTraining } from './manual-notices.ts';
 import { sessionRoster } from './class-coaches.ts';
 import { audit, transaction } from './database.ts';
 import { dateInput, expectedRevision, integer, jerseyNumberInput, ledgerWindow, object, requiredText, selection } from './input.ts';
@@ -265,8 +266,10 @@ export function registerStaffRoutes(
     });
     routes.get('/schedule', async request => {
       const query = object(request.query);
-      return schedule.lessons(dateInput(query.date), query.view === 'week' ? 7 : 1);
+      return schedule.lessons(dateInput(query.date), query.view === 'week' ? 7 : 1, query.includeInternal === '1');
     });
+    routes.post('/internal-trainings/:id/cancel', async request =>
+      cancelInternalTraining(db, request.params, request.body, actor(request), clock().toISOString()));
     routes.delete('/schedule/:type/:id', async (request, reply) => {
       const { type, id } = object(request.params);
       if (type !== 'GROUP' && type !== 'PRIVATE') throw new ApiError(400, 'VALIDATION_ERROR', '无效的课程类型');

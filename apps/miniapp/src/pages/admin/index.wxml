@@ -1,7 +1,7 @@
 <view wx:if="{{authorized}}" class="page-shell">
   <text class="page-title" role="heading" aria-level="1">工作台</text>
   <view class="week-heading">
-    <text class="week-range">{{weekLabel || '周排课'}}</text>
+    <text class="week-range">{{weekLabel || '本周日程'}}</text>
     <view wx:if="{{weekStart}}" class="week-controls">
       <button size="mini" class="week-step" data-step="-1" bindtap="changeWeek" aria-label="上一周">‹</button>
       <button size="mini" class="week-reset" data-step="0" bindtap="changeWeek" disabled="{{weekStart === thisWeek}}">{{weekStart === thisWeek ? '本周' : '回到本周'}}</button>
@@ -17,18 +17,20 @@
     <view>周统计更新失败。{{error}}</view>
     <button class="button quiet" bindtap="refresh" hover-class="press">重试</button>
   </view>
-  <view wx:elif="{{loading}}" class="week-empty">正在读取周排课…</view>
-  <view wx:elif="{{!days.length}}" class="week-empty">这周暂无排课</view>
+  <view wx:elif="{{loading}}" class="week-empty">正在读取周日程…</view>
+  <view wx:elif="{{!days.length}}" class="week-empty">这周暂无安排</view>
   <block wx:else>
     <button size="mini" class="agenda-toggle" bindtap="toggleAgenda" aria-expanded="{{agendaOpen}}">
-      <text>周排课</text><text>{{agendaOpen ? '收起' : '查看 ' + (groupCount + privateCount) + ' 节课'}}</text>
+      <text>{{weekStart === thisWeek ? '本周日程' : '周日程'}}</text><text>{{agendaOpen ? '收起' : '查看 ' + agendaSummary}}</text>
     </button>
     <view wx:if="{{agendaOpen}}" class="week-agenda">
       <view wx:for="{{days}}" wx:key="date" wx:for-item="day">
         <view class="week-day">{{day.label}}</view>
         <view wx:for="{{day.lessons}}" wx:key="id" class="week-lesson">
-          <text>{{item.time}}</text><view>{{item.title}} <text class="kind-tag">{{item.kind}}</text><view class="muted">{{item.venue}}</view></view>
-          <navigator wx:if="{{item.started}}" url="/pages/admin-schedule/index?date={{day.date}}&id={{item.id}}">详情</navigator>
+          <text>{{item.time}}</text><view>{{item.title}} <text class="kind-tag {{item.internal ? 'internal-tag' : ''}}">{{item.kind}}</text>
+            <view class="muted">{{item.venue}}{{item.internal ? ' · ' + item.coaches : ''}}</view>
+          </view>
+          <navigator wx:if="{{item.started || item.internal}}" url="/pages/admin-schedule/index?date={{day.date}}&id={{item.id}}">详情</navigator>
         </view>
       </view>
     </view>

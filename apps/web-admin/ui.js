@@ -63,6 +63,7 @@ export function mondayOfWeek(date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || addDays(date, 0) !== date) return;
   return addDays(date, -((weekday(date) + 6) % 7));
 }
+export const weekSchedule = first => '/schedule?view=week&date=' + first + '&includeInternal=1';
 function shanghai(iso) { return new Date(Date.parse(iso) + 8 * 3600000).toISOString(); }
 export const time = iso => shanghai(iso).slice(11, 16);
 export const datetime = iso => monthDay(shanghai(iso)) + ' ' + time(iso);

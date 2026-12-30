@@ -1,8 +1,45 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const { freshNotice, cleanPlan, twoPeriods, checkTimes, noticeData, noticeSnapshot } =
+const { freshNotice, cleanPlan, twoPeriods, checkTimes, noticeData, noticeSnapshot, noticePayload } =
   await import(new URL('../../web-admin/manual-notice.js', import.meta.url).href);
+const { weeklyAgenda, classTable } = await import(new URL('../../web-admin/schedule.js', import.meta.url).href);
+
+test('新通知默认入日程，旧稿和另存副本仅保存通知，勾选状态只随通知版本提交', () => {
+  const draft = freshNotice('2027-03-01');
+  assert.equal(noticePayload({ revision: 0, draft }).scheduled, true);
+  assert.equal(noticePayload({ revision: 0, scheduled: false, draft }).scheduled, false);
+  assert.equal(noticePayload({ revision: 2, draft }).scheduled, false);
+  const current = { revision: 3, scheduled: true, draft };
+  assert.deepEqual(noticePayload(current, true), { revision: 0, scheduled: false, draft: noticeSnapshot(draft) });
+  assert.deepEqual(noticePayload(current), { revision: 3, scheduled: true, draft: noticeSnapshot(draft) });
+  assert(!('scheduled' in noticeSnapshot(draft)));
+});
+
+test('工作台按原顺序显示内部训练，班次统计和预约操作仅适用于课程', () => {
+  const internal = {
+    id: 'a-0', noticeId: 'a', type: 'INTERNAL', title: '<U10>', date: '2027-03-01',
+    startsAt: '2027-03-01T01:00:00Z', endsAt: '2027-03-01T04:00:00Z', venue: '一号训练场', coachName: '李、徐'
+  };
+  const afternoon = { ...internal, id: 'a-1', startsAt: '2027-03-01T06:00:00Z', endsAt: '2027-03-01T08:00:00Z' };
+  const lesson = { type: 'GROUP', bookable: true, bookedCount: 4, classKind: 'LARGE' };
+  const privateLesson = { type: 'PRIVATE' };
+  const agenda = weeklyAgenda([internal, lesson, { type: 'GROUP', bookable: false }, afternoon, privateLesson]);
+  assert.deepEqual(agenda.rows, [internal, lesson, afternoon, privateLesson]);
+  assert.deepEqual(agenda.groups, [lesson]);
+  assert.equal(agenda.total, '2 节课 · 内部训练 2 个时段');
+  assert.equal(weeklyAgenda([lesson]).total, '1 节课');
+  assert.equal(weeklyAgenda([internal, afternoon]).total, '内部训练 2 个时段');
+  for (const result of [classTable([internal], internal.date), classTable([internal], undefined, true)]) {
+    assert.match(result.value, /内部训练/);
+    assert.match(result.value, /09:00–12:00/);
+    assert.match(result.value, /&lt;U10&gt;/);
+    assert.match(result.value, /李教练、徐教练/);
+    assert.match(result.value, /data-internal-training="a-0"/);
+    assert.doesNotMatch(result.value, /undefined|NaN|data-delete|data-training-notice|课时费用|编辑班次|再来一课|转换课型|已停开/);
+    assert.equal(result.value.match(/<td>/g)?.length, result.value.match(/<th /g)?.length);
+  }
+});
 
 test('聊天原稿可直接粘贴，单独的下午训练不额外开时段', () => {
   const plan = cleanPlan('1月1号\\\r\nU10训练计划\\\n1\\. 热身+传球+快到手 30mins\\\n下午\\\n&#x20;开放式打击 180mins\\\n 1、触击球');

@@ -451,9 +451,13 @@ dd {
 .calbody article {
   border-radius: 5px;
   background: #f4e9ec;
-  padding: 7px;
   margin: 0 0 5px;
 }
+.calbody article .cal-day { padding: 7px; overflow-wrap: anywhere; }
+.calbody .internal-card { background: #edf4f2; }
+.calbody .internal-time { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
+.calbody .internal-card time { color: #235e54; }
+.calbody .internal-card small { word-break: keep-all; }
 .calbody time,.calbody small,.calbody strong {
   display: block;
 }
@@ -630,6 +634,14 @@ dialog .w-field { margin-top: 16px; }
 @media (max-width:850px) { .split.hour-layout { grid-template-columns:minmax(0,1fr); } }
 
 .kind-tag { display:inline-block; vertical-align:middle; border-radius:4px; padding:2px 6px; font-size:12px; line-height:1.4; font-weight:600; color:#712438; background:#f5e9eb; }
+.internal-tag { color: #235e54; background: #dcece7; white-space: nowrap; }
+td [data-internal-training] { white-space: nowrap; }
+.internal-training { width: min(520px, 94vw); max-height: 86vh; padding: 18px 22px; overflow-wrap: anywhere; }
+.internal-training header, .internal-training footer { display: flex; align-items: center; justify-content: space-between; }
+.internal-training h2 { margin: 8px 0 4px; }
+.internal-training section { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.internal-training .plan-text { max-width: none; margin-top: 6px; font-size: 14px; line-height: 1.7; }
+.internal-training footer { margin-top: 20px; }
 
 .coach-id { display:inline-flex; align-items:center; gap:10px; }
 .coach-thumb { width:36px; height:36px; border-radius:50%; object-fit:cover; flex:none; }
@@ -830,6 +842,9 @@ dialog .w-field { margin-top: 16px; }
 .manual-period > span, .manual-period button { white-space: nowrap; }
 .manual-period > span:first-child { min-width: 42px; }
 .manual-period button { margin-left: auto; }
+.manual-agenda { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 14px; }
+.manual-agenda label { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; cursor: pointer; }
+.manual-agenda input { width: 16px; height: 16px; accent-color: var(--wine); margin: 0; }
 .manual-plan { margin-top: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .manual-plan textarea { display: block; resize: vertical; min-height: 78px; }
 .manual-plan .w-field { margin-bottom: 8px; }

@@ -1,6 +1,6 @@
 <wxs src="../../lib/hours.wxs" module="hr" />
 <view wx:if="{{authorized}}" class="page-shell">
-  <text class="page-title" role="heading" aria-level="1">授课日程</text>
+  <text class="page-title" role="heading" aria-level="1">工作日程</text>
   <view class="row-line coach-toolbar">
     <view wx:if="{{!loading && !error && !hasProfile}}" class="muted">尚未绑定本人教练档案。</view>
     <button wx:if="{{hasProfile}}" class="button quiet" bindtap="setPhoto" disabled="{{uploading}}">{{identity.avatarUrl ? '更换照片' : '添加照片'}}</button>
@@ -20,27 +20,33 @@
       <button disabled="{{loading}}" aria-label="下一周" data-step="1" bindtap="changeWeek" hover-class="press"><view class="chevron"></view></button>
     </view>
   </view>
-  <view wx:if="{{loading}}" class="message">正在查询授课日程…</view>
+  <view wx:if="{{loading}}" class="message">正在查询工作日程…</view>
   <view wx:elif="{{error}}" class="message">
     <view>{{error}}</view>
     <button class="button quiet" bindtap="refresh" hover-class="press">重新查询</button>
   </view>
   <block wx:else>
     <view wx:if="{{period === 'today'}}" class="muted">{{rangeLabel}}</view>
-    <view wx:if="{{!days.length}}" class="message">{{period === 'today' ? '今天没有授课安排。' : '这一周没有授课安排。'}}</view>
+    <view wx:if="{{!days.length}}" class="message">{{period === 'today' ? '今天暂无工作安排。' : '这一周暂无工作安排。'}}</view>
     <view wx:for="{{days}}" wx:key="date" wx:for-item="day">
       <view wx:if="{{period === 'week'}}" class="section-title" role="heading" aria-level="2">{{day.label}}</view>
       <view wx:for="{{day.lessons}}" wx:key="key" class="lesson-card">
-        <view class="review-time-line"><text class="card-time">{{item.hours}}</text><text class="kind-tag">{{hr.source(item.classKind || item.source)}}</text></view>
+        <view class="review-time-line"><text class="card-time">{{item.hours}}</text>
+          <text wx:if="{{item.type === 'INTERNAL'}}" class="kind-tag internal-tag">内部训练</text>
+          <text wx:else class="kind-tag">{{hr.source(item.classKind || item.source)}}</text>
+        </view>
         <view class="card-head"><text class="card-title">{{item.title}}</text></view>
         <view class="card-note">{{item.venue}}</view>
-        <view wx:if="{{item.started}}" class="plan-heading"><text>已确认 {{item.bookedCount}} 人{{item.status === 'CLOSED' ? ' · 已停开' : ''}}</text>
+        <view wx:if="{{item.type === 'INTERNAL'}}" class="card-note">{{item.coaches}}</view>
+        <view wx:if="{{item.started}}" class="plan-heading">
+          <text wx:if="{{item.type === 'INTERNAL'}}">训练计划</text>
+          <text wx:else>已确认 {{item.bookedCount}} 人{{item.status === 'CLOSED' ? ' · 已停开' : ''}}</text>
           <button class="plan-toggle" data-key="{{item.key}}" bindtap="togglePlan" aria-expanded="{{expandedPlan === item.key}}" hover-class="press">{{expandedPlan === item.key ? '收起' : '详情'}}</button>
         </view>
         <block wx:if="{{!item.started || expandedPlan === item.key}}">
-          <view class="card-footer coach-roster {{item.started ? 'history-roster' : ''}}"><text>{{item.started ? '已确认队员' : '已预约 ' + item.bookedCount + ' 人'}}</text><text wx:if="{{item.started && !item.bookedCount}}">暂无</text><view wx:for="{{item.attendees}}" wx:for-item="member" wx:key="index">{{member.name}}<image wx:if="{{member.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" /></view></view>
-          <view wx:if="{{item.trainingPlan || item.started}}" class="plan-block">
-            <view class="plan-heading"><text>训练计划</text>
+          <view wx:if="{{item.type !== 'INTERNAL'}}" class="card-footer coach-roster {{item.started ? 'history-roster' : ''}}"><text>{{item.started ? '已确认队员' : '已预约 ' + item.bookedCount + ' 人'}}</text><text wx:if="{{item.started && !item.bookedCount}}">暂无</text><view wx:for="{{item.attendees}}" wx:for-item="member" wx:key="index">{{member.name}}<image wx:if="{{member.annual}}" class="annual-seal" src="/pages/admin/icons/annual-seal.svg" aria-label="大团队训练年卡" /></view></view>
+          <view wx:if="{{item.trainingPlan || item.started || item.type === 'INTERNAL'}}" class="plan-block">
+            <view wx:if="{{!item.started || item.type !== 'INTERNAL'}}" class="plan-heading"><text>训练计划</text>
               <button wx:if="{{!item.started}}" class="plan-toggle" data-key="{{item.key}}" bindtap="togglePlan" aria-expanded="{{expandedPlan === item.key}}" hover-class="press">{{expandedPlan === item.key ? '收起计划' : '查看完整计划'}}</button>
             </view>
             <view class="training-plan {{item.started || expandedPlan === item.key ? '' : 'plan-preview'}}">{{item.trainingPlan || '未填写'}}</view>

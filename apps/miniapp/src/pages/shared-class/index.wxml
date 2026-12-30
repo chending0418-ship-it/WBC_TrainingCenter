@@ -45,5 +45,5 @@
     </block>
     <view wx:else class="message">当前为{{role === 'ADMIN' ? '俱乐部管理员' : '教练'}}身份。</view>
   </block>
-  <button size="mini" class="button quiet" bindtap="home">{{role === 'ADMIN' ? '返回工作台' : role === 'COACH' ? '查看授课日程' : role ? '查看课表' : '查看本周课表'}}</button>
+  <button size="mini" class="button quiet" bindtap="home">{{role === 'ADMIN' ? '返回工作台' : role === 'COACH' ? '查看工作日程' : role ? '查看课表' : '查看本周课表'}}</button>
 </view>
