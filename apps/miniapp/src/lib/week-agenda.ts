@@ -3,6 +3,15 @@ import { dateLabel } from './display';
 
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
+// The dashboard and the staff calendar share the same week, including in-flight reads.
+export function adminWeekPath(anchor: string) {
+  return '/schedule?date=' + mondayOfWeek(anchor) + '&view=week&includeInternal=1';
+}
+
+export function agendaSummary(courses: number, internalPeriods: number) {
+  return [courses && courses + ' 节课', internalPeriods && '内部训练 ' + internalPeriods + ' 个时段'].filter(Boolean).join(' · ');
+}
+
 export function weekDates(anchor: string) {
   const monday = mondayOfWeek(anchor);
   return weekdays.map((weekday, index) => {

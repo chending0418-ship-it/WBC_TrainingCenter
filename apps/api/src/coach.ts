@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance } from 'fastify';
 import type { CoachLesson, CoachSchedule } from '../../../packages/shared/contracts.js';
 import { coachPhoto, coachSurname } from './staff-coaches.ts';
+import { internalTrainings } from './internal-training.ts';
 import { ApiError } from './booking.ts';
 import { dateInput, object, requiredText } from './input.ts';
 import { roleSessions } from './role-session.ts';
@@ -58,7 +59,9 @@ export function registerCoachRoutes(app: FastifyInstance, db: DatabaseSync, cloc
     const anchor = object(request.query).date === undefined ? today : dateInput(object(request.query).date);
     const from = period === 'today' ? today : addDays(anchor, -((weekday(anchor) + 6) % 7));
     const to = period === 'today' ? today : addDays(from, 6);
-    if (!coach) return { coachName: '', avatarKey: null, from, to, lessons: [] };
+    const agenda = object(request.query).includeInternal === '1'
+      ? { internalTrainings: coach && coachId ? internalTrainings(db, from, to, coachId) : [] } : {};
+    if (!coach) return { coachName: '', avatarKey: null, from, to, lessons: [], ...agenda };
     const lower = dateAt(from);
     const upper = dateAt(addDays(to, 1));
     const rows = db.prepare(`
@@ -83,6 +86,6 @@ export function registerCoachRoutes(app: FastifyInstance, db: DatabaseSync, cloc
         item.bookedCount++;
       }
     }
-    return { coachName: String(coach.name), surname: coachSurname(String(coach.name)), avatarKey: coach.avatar_key as string | null, from, to, lessons: [...lessons.values()] };
+    return { coachName: String(coach.name), surname: coachSurname(String(coach.name)), avatarKey: coach.avatar_key as string | null, from, to, lessons: [...lessons.values()], ...agenda };
   });
 }

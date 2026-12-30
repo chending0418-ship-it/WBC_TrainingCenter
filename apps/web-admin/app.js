@@ -1,9 +1,9 @@
-import { html, href, link, title, box, empty, monthDay, datetime, addDays, mondayOfWeek } from './ui.js';
+import { html, href, link, title, box, empty, monthDay, datetime, addDays, mondayOfWeek, weekSchedule } from './ui.js';
 import { exportsPage, roles } from './club.js';
 import { playerLinks } from './player-links.js';
 import { people, person, finance } from './people.js';
 import { conversion } from './conversion.js';
-import { schedule, newClass, classTable, classTemplates, classCoaches } from './schedule.js';
+import { schedule, newClass, classTable, classTemplates, classCoaches, bindAgenda, weeklyAgenda } from './schedule.js';
 import { coaches, editCoach } from './coaches.js';
 import { newBooking, bookingDay } from './admin-booking.js';
 import { registrations, bookings } from './reviews.js';
@@ -84,6 +84,9 @@ function read(path) {
   const entry = { until: Infinity };
   entry.promise = api(path).then(result => {
     entry.until = Date.now() + freshForMs;
+    if (path.startsWith('/schedule?')) {
+      entry.internalIds = new Set(result.filter(row => row.type === 'INTERNAL').map(row => row.noticeId));
+    }
     return result;
   }).catch(error => {
     if (reads.get(path) === entry) reads.delete(path);
@@ -106,7 +109,13 @@ function invalidateAfterWrite(path, data) {
     else if (['classes','schedule','class-sessions','class-templates'].includes(resource))
       affected=['exports','schedule','classes','class-templates','bookings','overview','accounts','parents'].includes(name);
     else if (resource === 'announcements') affected = name === 'announcements';
-    else if (resource === 'manual-notices') affected = name === resource && (!readId || readId === id);
+    else if (resource === 'manual-notices' || resource === 'internal-trainings') {
+      // A date change can move a notice between two cached weeks.
+      const entry = reads.get(key);
+      affected = (name === 'manual-notices' && (!readId || readId === id)) ||
+        (name === 'schedule' && key.includes('includeInternal=1') && (entry.until === Infinity || entry.internalIds?.has(id) ||
+          (data?.scheduled && key === weekSchedule(mondayOfWeek(data.draft.date)))));
+    }
     else if (resource === 'player-links') {
       const player = new URLSearchParams(key.split('?')[1]).get('playerId');
       affected = (name === 'player-links' && (!player || player === data?.playerId)) ||
@@ -176,16 +185,16 @@ function login() {
 }
 
 async function dashboard(ctx) {
-  const { today } = await ctx.api('/context');
+  const { today, coaches } = await ctx.api('/context');
   const anchor = ctx.query.get('week') || today;
   const firstDay = mondayOfWeek(anchor) || mondayOfWeek(today);
   const lastDay = addDays(firstDay, 6);
   const currentWeek = firstDay === mondayOfWeek(today);
+  const heading = currentWeek ? '本周日程' : '周日程';
   const [classes, queue] = await Promise.all([
-    ctx.api('/schedule?view=week&date=' + firstDay), ctx.api('/overview?queue=1')
+    ctx.api(weekSchedule(firstDay)), ctx.api('/overview?queue=1')
   ]);
-  const lessons = classes.filter(row => row.type === 'PRIVATE' || row.bookable);
-  const groups = lessons.filter(row => row.type === 'GROUP');
+  const { rows, groups, total } = weeklyAgenda(classes);
   const { applications, bookings: pending } = queue;
   const first = applications.first;
   const task = (name, count, destination, action, note, params = {}) => box(name, html`<div class="task-line">
@@ -203,7 +212,7 @@ async function dashboard(ctx) {
     <div class="summary-band"><div><small>大团队训练班次</small><b>${groups.filter(row => row.classKind === 'LARGE').length}</b></div>
     <div><small>课程已占名额</small><b>${groups.reduce((n, row) => n + row.bookedCount, 0)}</b></div>
     <div><small>精品小团课班次</small><b>${groups.filter(row=>row.classKind==='SMALL').length}</b></div></div>
-    ${box(html`周排课<small class="week-total">共 ${lessons.length} 节</small>`, lessons.length ? classTable(lessons, undefined, true) : empty('这周暂无排课'), link('查看周课表', 'schedule', { date: currentWeek ? today : firstDay }))}
+    ${box(html`${heading}<small class="week-total">${total}</small>`, rows.length ? classTable(rows, undefined, true) : empty('这周暂无日程'), link('查看周课表', 'schedule', { date: currentWeek ? today : firstDay }))}
     <div class="split equal">${task('队员注册审核', applications.total + ' 个待审核申请', 'registrations', '去审核', first ? '最早提交于 ' + datetime(first) : '暂无待审核申请')}
     ${task('预约审核', pending.total + ' 笔预约待确认', 'bookings', '去确认', pending.first ? '下一节课于 ' + datetime(pending.first) + ' 开始' : '暂无待确认预约', { view: 'pending' })}</div>
   </div>`);
@@ -211,7 +220,8 @@ async function dashboard(ctx) {
   if (list) {
     list.tabIndex = 0;
     list.setAttribute('role', 'region');
-    list.setAttribute('aria-label', '周排课，共 ' + lessons.length + ' 节');
+    list.setAttribute('aria-label', heading + '，' + total);
+    bindAgenda(ctx, root, rows, firstDay, coaches);
   }
 }
 
@@ -239,7 +249,7 @@ function shell(section, sectionName) {
   workspace.querySelector('.crumb bdi').textContent = sectionName;
 }
 
-async function render() {
+async function render({ scheduleDrafts = {} } = {}) {
   const version = ++generation;
   if (!token) return login();
   const [requested, query] = location.hash.slice(1).split('?');
@@ -290,6 +300,8 @@ async function render() {
       }
     },
     active, notice, navigate, refresh: render, query: new URLSearchParams(query),
+    // Preserve unfinished editors during an agenda update, never across navigation or logins.
+    scheduleDrafts, refreshAgenda: () => render({ scheduleDrafts }),
     show(markup) {
       if (!active()) return null;
       content.innerHTML = markup.value;

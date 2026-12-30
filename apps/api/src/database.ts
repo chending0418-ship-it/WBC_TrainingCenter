@@ -117,6 +117,24 @@ export function openDatabase(path: string): DatabaseSync {
       BEGIN SELECT RAISE(ABORT,'Append-only record'); END;
     PRAGMA user_version=31;`);
   });
+  if (Number(db.prepare('PRAGMA user_version').get()?.user_version) < 32) transaction(db, () => {
+    if (Number(db.prepare('PRAGMA user_version').get()?.user_version) >= 32) return;
+    // Old notices stay off the agenda. Index the Shanghai date without duplicating
+    // plans or constructing bookable class_sessions for club-only trainings.
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('manual_training_notices') WHERE name='scheduled'").get()) {
+      db.exec(`ALTER TABLE manual_training_notices ADD COLUMN scheduled INTEGER NOT NULL DEFAULT 0
+        CHECK(scheduled IN (0,1))`);
+    }
+    db.exec(`CREATE INDEX IF NOT EXISTS manual_agenda_date
+      ON manual_training_notices(json_extract(draft,'$.date')) WHERE scheduled=1;
+    DROP TRIGGER IF EXISTS trace_manual_training_notices_INSERT;
+    CREATE TRIGGER trace_manual_training_notices_INSERT AFTER INSERT ON manual_training_notices BEGIN
+      INSERT INTO business_changes(table_name,verb,entity_key,current,recorded_at)
+      VALUES ('manual_training_notices','INSERT',json_object('notice_id',NEW.notice_id),
+        json_object('seq',NEW.seq,'revision',NEW.revision,'scheduled',NEW.scheduled),strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+    END;
+    PRAGMA user_version=32;`);
+  });
   return db;
 }
 

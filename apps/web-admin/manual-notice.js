@@ -1,4 +1,4 @@
-import { field, html, mondayOfWeek } from './ui.js';
+import { confirmAction, field, html, mondayOfWeek } from './ui.js';
 import { drawTrainingNotice } from './notice-renderer.js';
 import { png } from './notice-storage.js';
 import { bindItems, itemFields, thumbnail, downloadImage } from './training-notice.js';
@@ -68,17 +68,28 @@ export function noticeSnapshot(draft) {
   };
 }
 
+export function noticePayload(record, asCopy = false) {
+  return {
+    revision: asCopy ? 0 : record.revision,
+    scheduled: !asCopy && (record.scheduled ?? !record.revision),
+    draft: noticeSnapshot(record.draft)
+  };
+}
+
 export function openManualNotice(ctx, root, record, choices, onSaved) {
   const { draft } = record;
   const initialDate = draft.date;
   const heading = () => record.revision ? '编辑训练通知' : '新增训练通知';
-  let baseline = record.revision ? JSON.stringify(noticeSnapshot(draft)) : '';
+  let baseline = record.revision ? JSON.stringify(noticePayload(record)) : '';
+  let wasScheduled = !!record.revision && !!record.scheduled;
+  let refreshAgenda = false;
+  const coachCount = choices.length;
   const dialog = document.createElement('dialog');
   dialog.className = 'training-notice manual-notice';
   dialog.setAttribute('aria-label', heading());
   dialog.innerHTML = html`
     <header><div><h2>${heading()}</h2>
-      <div class="secondary">独立生成图片，不会新增或修改排课。</div></div>
+      <div class="secondary">可直接填写训练项目，或粘贴教练原稿进行智能整理。</div></div>
       <button class="txt" data-close>关闭</button></header>
     <div class="notice-body">
       <div class="notice-editor">
@@ -89,6 +100,11 @@ export function openManualNotice(ctx, root, record, choices, onSaved) {
           <div data-notice-coaches></div>
         </div>
         <div data-times></div>
+        <div class="manual-agenda">
+          <label><input name="scheduled" type="checkbox" aria-describedby="agenda-note"
+            ${noticePayload(record).scheduled ? 'checked' : ''}>加入工作日程</label>
+          <span class="secondary" id="agenda-note"></span>
+        </div>
         <div class="manual-plan">
           <label class="w-field"><span>教练原稿（选填）</span>
             <textarea name="trainingPlan" rows="4" maxlength="5000" placeholder="粘贴教练发来的整段计划，上午和下午可一起粘贴。也可以直接在下方填写项目。">${draft.trainingPlan}</textarea>
@@ -123,12 +139,21 @@ export function openManualNotice(ctx, root, record, choices, onSaved) {
   const organize = get('[data-organize]');
   const zoom = get('[data-zoom]');
   const paper = get('.notice-paper');
+  const scheduled = get('[name=scheduled]');
   const inputs = () => ({
     trainingPlan: cleanPlan(draft.trainingPlan), periods: draft.periods.map(({ start, end }) => ({ start, end }))
   });
   const current = () => ctx.active() && dialog.open && dialog.isConnected;
   let generation = 0, timer, canvas, ready, request, busy = false;
-  const changedSinceSave = () => !baseline || baseline !== JSON.stringify(noticeSnapshot(draft));
+  const changedSinceSave = () => !baseline || baseline !== JSON.stringify(noticePayload(record));
+  function scheduleNote() {
+    get('#agenda-note').textContent = scheduled.checked ? '所选教练可见，家长不可见，不开放预约。' :
+      wasScheduled ? '保存后将从工作日程移除全部时段，保留通知。' : '仅保存通知，所选教练的日程不变。';
+  }
+  function saveMessage() {
+    if (!changedSinceSave()) return wasScheduled ? '已保存，工作日程已同步。' : '已保存，未加入工作日程。';
+    return record.revision ? '修改尚未保存。' : '保存后可在排课页的「已存通知」中打开。';
+  }
   function controls() {
     const changed = changedSinceSave();
     save.disabled = busy || !ready || !changed;
@@ -185,8 +210,7 @@ export function openManualNotice(ctx, root, record, choices, onSaved) {
         if (!error && !request) {
           ready = lessons;
           controls();
-          status.textContent = !changedSinceSave() ? '已保存，可在「已存通知」中打开。' :
-            record.revision ? '修改尚未保存。' : '保存后可在排课页的「已存通知」中打开。';
+          status.textContent = saveMessage();
         } else if (request) status.textContent = '正在整理训练项目…';
       } catch (e) {
         if (!current() || version !== generation) return;
@@ -264,7 +288,17 @@ export function openManualNotice(ctx, root, record, choices, onSaved) {
     preview();
   }
 
-  for (const input of editor.querySelectorAll('[name]')) {
+  scheduleNote();
+  scheduled.onchange = () => {
+    record.scheduled = scheduled.checked;
+    scheduleNote();
+    controls();
+    if (ready) {
+      status.classList.remove('error');
+      status.textContent = saveMessage();
+    }
+  };
+  for (const input of editor.querySelectorAll('[name]:not([name=scheduled])')) {
     input.oninput = () => {
       draft[input.name] = input.value;
       if (input.name === 'trainingPlan') {
@@ -320,33 +354,39 @@ export function openManualNotice(ctx, root, record, choices, onSaved) {
     try {
       if (changedSinceSave() || asCopy) {
         const id = asCopy ? (copyId ??= crypto.randomUUID()) : record.id;
-        const snapshot = noticeSnapshot(draft);
+        const payload = noticePayload(record, asCopy);
+        if (!asCopy && wasScheduled && !payload.scheduled &&
+          (!await confirmAction('确认取消日程', '将从工作日程移除这份通知的全部时段，保留修改后的通知。') || !current())) return;
         status.textContent = '正在保存通知…';
-        const saved = await ctx.write('/manual-notices/' + id, 'PUT', {
-          revision: asCopy ? 0 : record.revision, draft: snapshot
-        });
+        const saved = await ctx.write('/manual-notices/' + id, 'PUT', payload);
+        refreshAgenda ||= (!asCopy && wasScheduled) || saved.scheduled;
         record.id = saved.id;
         record.revision = saved.revision;
-        baseline = JSON.stringify(snapshot);
+        wasScheduled = scheduled.checked = record.scheduled = !!saved.scheduled;
+        baseline = JSON.stringify(noticePayload(record));
+        scheduleNote();
         copyId = undefined;
         onSaved();
         if (!current()) return;
         copy.hidden = reset.hidden = true;
         get('h2').textContent = heading();
         dialog.setAttribute('aria-label', heading());
-        status.textContent = '已保存，可在「已存通知」中打开。';
+        status.textContent = saveMessage();
       }
       if (withImage) {
         const blob = await png(canvas);
         if (!current()) return;
         downloadImage(blob, ready[0].date, ready);
-        status.textContent = '通知已保存，已开始下载图片。';
+        status.textContent = saveMessage() + '已开始下载图片。';
       }
     } catch (error) {
       if (!current()) return;
-      if (error.code === 'MANUAL_NOTICE_CHANGED') copy.hidden = false;
+      if (error.code === 'MANUAL_NOTICE_CHANGED') {
+        refreshAgenda = true;
+        copy.hidden = false;
+      }
       status.classList.add('error');
-      status.textContent = error.message;
+      status.textContent = error.message + (copy.hidden ? '' : '另存为新通知将只保存副本，不加入工作日程。');
     } finally {
       lock(false);
     }
@@ -357,6 +397,7 @@ export function openManualNotice(ctx, root, record, choices, onSaved) {
   reset.onclick = () => {
     if (record.revision || !window.confirm('清空这份通知的内容并重新填写？')) return;
     Object.assign(draft, freshNotice(initialDate));
+    record.scheduled = true;
     dialog.close();
     openManualNotice(ctx, root, record, choices, onSaved);
   };
@@ -365,7 +406,11 @@ export function openManualNotice(ctx, root, record, choices, onSaved) {
   }
   close.onclick = () => { if (canClose()) dialog.close(); };
   dialog.oncancel = event => { if (!canClose()) event.preventDefault(); };
-  dialog.onclose = () => { clearTimeout(timer); dialog.remove(); };
+  dialog.onclose = () => {
+    clearTimeout(timer);
+    dialog.remove();
+    if (ctx.active() && (refreshAgenda || choices.length !== coachCount) && !root.querySelector('dialog[open]')) ctx.refreshAgenda();
+  };
   bindNoticeCoaches(ctx, get('[data-notice-coaches]'), choices, draft.coaches, () => preview(0), lock, current);
   showTimes();
   showItems();

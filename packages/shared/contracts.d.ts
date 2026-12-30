@@ -179,6 +179,25 @@ export type ManagedLesson = (ManagedClass & { type: 'GROUP' }) | {
   childName: string;
 };
 
+/** One time slot of a confirmed manual notice. Never a booking selection. */
+export interface InternalTraining {
+  type: 'INTERNAL';
+  id: string;
+  noticeId: string;
+  revision: number;
+  date: string;
+  title: string;
+  venue: string;
+  coachIds: string[];
+  coachName: string;
+  startsAt: string;
+  endsAt: string;
+  trainingPlan: string;
+  periodCount: number;
+}
+
+export type AdminAgendaItem = ManagedLesson | InternalTraining;
+
 export interface ManagedBooking extends Booking {
   userId: string;
   childName: string;
@@ -241,6 +260,7 @@ export interface CoachLesson {
 }
 
 export interface CoachSchedule {
+  internalTrainings?: InternalTraining[];
   surname?: string;
   avatarKey: string | null;
   coachName: string;

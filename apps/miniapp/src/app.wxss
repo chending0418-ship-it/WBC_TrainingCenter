@@ -431,3 +431,4 @@ form > .form-field:first-child, .form-field.first-field, .lesson-card > .form-fi
 .coach-thumb { width:40px; height:40px; border-radius:50%; flex:none; }
 
 .kind-tag { display:inline-block; vertical-align:middle; border-radius:4px; padding:2px 6px; font-size:12px; line-height:1.4; font-weight:600; color:#712438; background:#f5e9eb; }
+.kind-tag.internal-tag { color: #235e54; background: #dcece7; }

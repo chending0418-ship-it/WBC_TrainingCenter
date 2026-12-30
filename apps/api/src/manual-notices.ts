@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { ApiError } from './booking.ts';
 import { audit, transaction } from './database.ts';
 import { dateInput, integer, object } from './input.ts';
+import { coachConflict, trainingInstant } from './internal-training.ts';
 import { manualPeriods } from './training-notice.ts';
 
 function invalid(message = '请检查训练通知的内容。'): never {
@@ -67,26 +68,66 @@ function draftInput(value: unknown) {
   };
 }
 
-type Draft = ReturnType<typeof draftInput>;
-type Row = { seq: number; id: string; revision: number; updatedAt: string; draft: string };
+export type ManualNoticeDraft = ReturnType<typeof draftInput>;
+type Row = { seq: number; id: string; revision: number; updatedAt: string; draft: string; scheduled: number };
 
-function detail({ id, revision, updatedAt, draft }: Row) {
-  return { id, revision, updatedAt, draft: JSON.parse(draft) as Draft };
+function detail({ id, revision, updatedAt, draft, scheduled }: Row) {
+  return { id, revision, updatedAt, scheduled: !!scheduled, draft: JSON.parse(draft) as ManualNoticeDraft };
 }
 
 function missing(): never {
   throw new ApiError(404, 'MANUAL_NOTICE_NOT_FOUND', '未找到这份训练通知。');
 }
 
+function changed(): never {
+  throw new ApiError(409, 'MANUAL_NOTICE_CHANGED', '这份训练通知已更新，请重新打开后再编辑。');
+}
+
+function checkAgenda(db: DatabaseSync, id: string, draft: ManualNoticeDraft) {
+  for (const { start, end } of draft.periods) {
+    const from = trainingInstant(draft.date, start);
+    const to = trainingInstant(draft.date, end);
+    for (const coach of draft.coaches) {
+      if (coachConflict(db, coach.id, from, to, { noticeId: id })) {
+        throw new ApiError(409, 'SCHEDULE_CONFLICT',
+          `${coach.name} 在 ${draft.date} ${start}–${end} 已有安排。请调整时段或教练，或取消勾选「加入工作日程」。`);
+      }
+    }
+  }
+}
+
+const fields = 'seq,notice_id AS id,revision,updated_at AS updatedAt,draft,scheduled';
+const latestSql = `SELECT ${fields} FROM manual_training_notices WHERE notice_id=? ORDER BY revision DESC LIMIT 1`;
+const insertSql = 'INSERT INTO manual_training_notices(notice_id,revision,draft,updated_at,scheduled) VALUES (?,?,?,?,?)';
+
+// Both administrator clients can remove an assignment without obtaining the Web-only draft.
+export function cancelInternalTraining(db: DatabaseSync, params: unknown, body: unknown, actor: string, now: string) {
+  const id = noticeId(params);
+  const revision = integer(object(body).revision, 1, Number.MAX_SAFE_INTEGER - 1);
+  return transaction(db, () => {
+    const latest = db.prepare(latestSql).get(id) as Row | undefined;
+    if (!latest) missing();
+    if (!latest.scheduled && latest.revision === revision + 1) {
+      // A repeated cancellation must not turn an unrelated edit into a successful retry.
+      const prior = db.prepare('SELECT scheduled,draft FROM manual_training_notices WHERE notice_id=? AND revision=?').get(id, revision);
+      if (prior?.scheduled === 1 && prior.draft === latest.draft) return { noticeId: id, revision: latest.revision, scheduled: false };
+    }
+    if (latest.revision !== revision) changed();
+    if (!latest.scheduled) return { noticeId: id, revision, scheduled: false };
+    db.prepare(insertSql).run(id, revision + 1, latest.draft, now, 0);
+    audit(db, actor, 'INTERNAL_TRAINING_CANCELLED', id, now);
+    return { noticeId: id, revision: revision + 1, scheduled: false };
+  });
+}
+
 export function registerManualNotices(app: FastifyInstance, db: DatabaseSync, clock: () => Date,
   authorizeWeb: (header?: string) => { subject: string } | undefined) {
   const path = '/api/admin/manual-notices';
-  const fields = 'seq,notice_id AS id,revision,updated_at AS updatedAt,draft';
-  const latest = db.prepare(`SELECT ${fields} FROM manual_training_notices WHERE notice_id=? ORDER BY revision DESC LIMIT 1`);
+  const latest = db.prepare(latestSql);
   const page = db.prepare(`SELECT ${fields} FROM manual_training_notices n WHERE seq < ? AND NOT EXISTS (
     SELECT 1 FROM manual_training_notices newer WHERE newer.notice_id=n.notice_id AND newer.revision>n.revision
   ) ORDER BY seq DESC LIMIT 11`);
-  const insert = db.prepare('INSERT INTO manual_training_notices(notice_id,revision,draft,updated_at) VALUES (?,?,?,?)');
+  const insert = db.prepare(insertSql);
   const enabled = db.prepare('SELECT id,name FROM coaches WHERE enabled=1 AND id IN (SELECT value FROM json_each(?))');
 
   function authorize(header?: string) {
@@ -123,27 +164,33 @@ export function registerManualNotices(app: FastifyInstance, db: DatabaseSync, cl
     const id = noticeId(request.params);
     const body = object(request.body);
     const revision = integer(body.revision, 0, Number.MAX_SAFE_INTEGER - 1);
+    if (body.scheduled !== undefined && typeof body.scheduled !== 'boolean') invalid('请选择是否加入工作日程。');
+    const requested = body.scheduled;
     const draft = draftInput(body.draft);
     const payload = JSON.stringify(draft);
     return transaction(db, () => {
       const previous = latest.get(id) as Row | undefined;
       if (!previous && revision) missing();
-      if (previous && revision <= previous.revision && previous.draft === payload) return detail(previous);
-      if (previous && revision !== previous.revision) {
-        throw new ApiError(409, 'MANUAL_NOTICE_CHANGED', '这份训练通知已更新，请重新打开后再编辑。');
+      // An older PC client has no schedule control. Never publish an old draft
+      // by accident or drop an assignment when that client omits the flag.
+      const scheduled = requested ?? !!previous?.scheduled;
+      if (previous && revision <= previous.revision && previous.draft === payload && !!previous.scheduled === scheduled) {
+        return detail(previous);
       }
+      if (previous && revision !== previous.revision) changed();
       // A previously confirmed name remains part of the historical notice.
       // New selections must still match the enabled system roster exactly.
       const retained = new Map(previous && detail(previous).draft.coaches.map(c => [c.id, c.name]));
-      const added = draft.coaches.filter(c => retained.get(c.id) !== c.name);
+      const added = scheduled ? draft.coaches : draft.coaches.filter(c => retained.get(c.id) !== c.name);
       if (added.length) {
         const current = new Map(enabled.all(JSON.stringify(added.map(c => c.id))).map(c => [c.id, c.name]));
         if (added.some(c => current.get(c.id) !== c.name)) invalid('教练员信息已变更或停用，请重新选择。');
       }
+      if (scheduled) checkAgenda(db, id, draft);
       const updatedAt = clock().toISOString();
-      insert.run(id, revision + 1, payload, updatedAt);
+      insert.run(id, revision + 1, payload, updatedAt, Number(scheduled));
       audit(db, actor, previous ? 'MANUAL_NOTICE_UPDATED' : 'MANUAL_NOTICE_CREATED', id, updatedAt);
-      return { id, revision: revision + 1, updatedAt, draft };
+      return { id, revision: revision + 1, updatedAt, draft, scheduled };
     });
   });
 }

@@ -1,6 +1,6 @@
-import type { CoachLesson, CoachSchedule } from '../../../../../packages/shared/contracts.js';
-import { addDays } from '../../lib/private-availability';
-import { chooseCoachPhoto, coachIdentity } from '../../lib/coach-avatar';
+import type { CoachLesson, CoachSchedule, InternalTraining } from '../../../../../packages/shared/contracts.js';
+import { addDays, mondayOfWeek } from '../../lib/private-availability';
+import { chooseCoachPhoto, coachIdentity, coachLabel } from '../../lib/coach-avatar';
 import { errorMessage } from '../../lib/request';
 import { canSwitchRole, switchRole, allowPage, roleRequest, readVersion, invalidateRead, hasFreshRead } from '../../lib/session';
 import { dateLabel, localTimestamp, timeRange } from '../../lib/display';
@@ -8,15 +8,16 @@ import { dateLabel, localTimestamp, timeRange } from '../../lib/display';
 type Period = 'today' | 'week';
 type Day = {
   date: string; label: string;
-  lessons: (CoachLesson & { key: string; hours: string; started: boolean })[];
+  lessons: ((CoachLesson | InternalTraining) & { key: string; hours: string; started: boolean; coaches: string })[];
 };
 function schedulePath(period: Period, date: string) {
-  return '/api/coach/me/schedule?period=' + period + (date && period === 'week' ? '&date=' + date : '');
+  return '/api/coach/me/schedule?period=' + period + (date && period === 'week' ? '&date=' + date : '') + '&includeInternal=1';
 }
 
-function groupLessons(lessons: CoachLesson[]): Day[] {
+function groupLessons({ lessons, internalTrainings = [] }: CoachSchedule): Day[] {
   const days = new Map<string, Day>();
-  for (const lesson of lessons) {
+  const agenda = [...lessons, ...internalTrainings].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  for (const lesson of agenda) {
     const date = localTimestamp(lesson.startsAt).slice(0, 10);
     let day = days.get(date);
     if (!day) {
@@ -25,6 +26,7 @@ function groupLessons(lessons: CoachLesson[]): Day[] {
     }
     day.lessons.push({
       ...lesson,
+      coaches: lesson.type === 'INTERNAL' ? coachLabel(lesson.coachName) : '',
       key: lesson.type + '-' + lesson.id,
       hours: timeRange(lesson.startsAt, lesson.endsAt),
       started: Date.parse(lesson.startsAt) <= Date.now()
@@ -41,6 +43,7 @@ Page({
   },
   requestNumber: 0,
   shownVersion: 0,
+  currentWeek: '',
   onUnload() { this.requestNumber++; },
   onShow() {
     const authorized = allowPage('COACH');
@@ -49,10 +52,16 @@ Page({
   },
   async onPullDownRefresh() {
     try {
-      if (this.data.authorized) {
+      if (!this.data.authorized || this.data.loading) return;
+      // Today and the current week may both hold the same training changed by an administrator.
+      if (!this.data.date || this.data.date === this.currentWeek) {
+        invalidateRead(schedulePath('today', ''));
+        invalidateRead(schedulePath('week', ''));
+        if (this.currentWeek) invalidateRead(schedulePath('week', this.currentWeek));
+      } else {
         invalidateRead(schedulePath(this.data.period, this.data.date));
-        await this.refresh();
       }
+      await this.refresh();
     } finally {
       wx.stopPullDownRefresh();
     }
@@ -99,9 +108,10 @@ Page({
     try {
       const result = await roleRequest<CoachSchedule>('COACH', path);
       if (current !== this.requestNumber) return;
+      if (!this.data.date) this.currentWeek = mondayOfWeek(result.from);
       this.shownVersion = readVersion(path);
       this.setData({
-        period, loading: false, error: '', identity: coachIdentity(result.coachName, result.avatarKey, result.surname), hasProfile: Boolean(result.coachName), weekStart: result.from, days: groupLessons(result.lessons),
+        period, loading: false, error: '', identity: coachIdentity(result.coachName, result.avatarKey, result.surname), hasProfile: Boolean(result.coachName), weekStart: result.from, days: groupLessons(result),
         rangeLabel: result.from === result.to ? dateLabel(result.from) : dateLabel(result.from) + ' – ' + dateLabel(result.to)
       });
     } catch (error) {

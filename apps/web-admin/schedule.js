@@ -1,8 +1,18 @@
 import { annualBadge, addDays, box, buttons, coach, confirmAction, details, field, filter, href, hours, html, link, monthDay,
-  select, submit, table, title, weekday, weekdays, mondayOfWeek } from './ui.js';
+  select, submit, table, title, weekday, weekdays, mondayOfWeek, weekSchedule } from './ui.js';
 
 export function kindTag(row) {
+  if (row.type === 'INTERNAL') return html`<span class="kind-tag internal-tag">内部训练</span>`;
   return html`<span class="kind-tag">${row.classKind === 'SMALL' ? '精品小团课' : '大团队训练'}</span>`;
+}
+
+export function weeklyAgenda(classes) {
+  const rows = classes.filter(row => row.type === 'INTERNAL' || row.type === 'PRIVATE' || row.bookable);
+  const groups = rows.filter(row => row.type === 'GROUP');
+  const periods = rows.filter(row => row.type === 'INTERNAL').length;
+  const courses = rows.length - periods;
+  const total = [courses && courses + ' 节课', periods && '内部训练 ' + periods + ' 个时段'].filter(Boolean).join(' · ');
+  return { rows, groups, total };
 }
 
 function feeLabel(row) {
@@ -20,6 +30,12 @@ function showsClosed(row) {
 export function classTable(classes, editDate, showDate = false) {
   return table([...(showDate ? ['日期'] : []), '时段', '课程', '教练', '训练场地', '已占 / 容量', '已确认队员', ...(editDate ? ['操作'] : [])], classes.map(row => {
     const label = coach(row.coachName);
+    const date = showDate ? [monthDay(row.date) + ' ' + weekdays[weekday(row.date)]] : [];
+    if (row.type === 'INTERNAL') {
+      const view = html`<button type="button" class="txt" data-internal-training="${row.id}">查看详情</button>`;
+      return [...date, hours(row), html`${kindTag(row)} ${row.title} ${editDate ? '' : view}`,
+        label, row.venue, '—', '—', ...(editDate ? [view] : [])];
+    }
     const privateLesson = row.type === 'PRIVATE';
     const editable = !privateLesson && editDate && Date.parse(row.startsAt) > Date.now();
     const cell = editable ? html`${label} ${link('编辑班次', 'classCoaches', { date: editDate, id: row.id })}` : label;
@@ -29,13 +45,48 @@ export function classTable(classes, editDate, showDate = false) {
     const course = past ? html`${name}<details><summary>详情</summary>
       ${details([['训练计划', row.trainingPlan || '未填写'], ['已确认队员', names?.length ? names : '暂无']])}
       ${!privateLesson ? link('再来一课', 'newClass', { date: row.date, copy: row.id }, 'wb outline') : ''}</details>` : row.trainingPlan ? html`${name}<details><summary>训练计划</summary><div class="plan-text">${row.trainingPlan}</div></details>` : name;
-    return [...(showDate ? [monthDay(row.date) + ' ' + weekdays[weekday(row.date)]] : []), hours(row), html`${kindTag(row)} ${course}${editDate && !privateLesson ? html`<small class="entry-note">${feeLabel(row)}</small>` : ''}`, cell, row.venue,
+    return [...date, hours(row), html`${kindTag(row)} ${course}${editDate && !privateLesson ? html`<small class="entry-note">${feeLabel(row)}</small>` : ''}`, cell, row.venue,
       privateLesson ? '1 / 1' : row.bookedCount + ' / ' + row.capacity, names?.length ? names : '暂无已确认队员', ...(editDate ? [html`<div class="conversion-actions">
         ${row.type === 'GROUP' ? html`<button type="button" class="txt" data-training-notice="${row.id}">生成训练通知</button>` : ''}
         ${!privateLesson && row.status==='PUBLISHED' && row.bookedCount ? link('转换课型','conversion',{id:row.id,date:row.date}) : ''}
         ${!past ? html`<button type="button" class="txt" data-delete="${row.id}">删除课程</button>` : privateLesson ? '—' : ''}
       </div>`] : [])];
   }), '当天暂无课程');
+}
+
+export function bindAgenda(ctx, root, rows, date, coaches) {
+  let library, loading = false;
+  async function open(action) {
+    if (loading || !ctx.active() || root.querySelector('dialog[open]')) return;
+    loading = true;
+    try {
+      const { manualLibrary } = await import('./manual-library.js');
+      if (!ctx.active() || root.querySelector('dialog[open]')) return;
+      library ??= manualLibrary(ctx, root, date, coaches);
+      action(library);
+    } catch { ctx.notice('通知编辑器加载失败，请刷新后重试。'); }
+    finally { loading = false; }
+  }
+  const manual = root.querySelector('[data-manual-notice]');
+  if (manual) {
+    manual.onclick = () => open(lib => lib.create());
+    root.querySelector('[data-saved-notices]').onclick = () => open(lib => lib.browse());
+  }
+  for (const button of root.querySelectorAll('[data-internal-training]')) {
+    button.onclick = () => open(lib => {
+      const selected = rows.find(row => row.type === 'INTERNAL' && row.id === button.dataset.internalTraining);
+      lib.details(rows.filter(row => row.type === 'INTERNAL' && row.noticeId === selected.noticeId));
+    });
+  }
+}
+
+function calendarLesson(row, target) {
+  if (row.type === 'INTERNAL') return html`<article class="internal-card">
+    <button type="button" class="cal-day" data-internal-training="${row.id}">
+      <span class="internal-time"><time>${hours(row)}</time>${kindTag(row)}</span>
+      <strong>${row.title}</strong><small>${coach(row.coachName)}</small></button></article>`;
+  return html`<article><a class="cal-day" href="${target}"><time>${hours(row)}</time><strong>${row.title}</strong>
+    <small>${coach(row.coachName)} · ${kindTag(row)} · ${row.bookedCount + ' / ' + row.capacity + ' 人' + (showsClosed(row) ? ' · 已停开' : '')}</small>${row.type === 'GROUP' ? html`<small>${feeLabel(row)}</small>` : ''}</a></article>`;
 }
 
 function coachChoices(choices, selected) {
@@ -66,7 +117,7 @@ export async function schedule(ctx) {
   const first = mondayOfWeek(date) || mondayOfWeek(context.today);
   const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
   const [all, { bindTrainingNotices }] = await Promise.all([
-    ctx.api('/schedule?view=week&date=' + first), import('./training-notice.js')
+    ctx.api(weekSchedule(first)), import('./training-notice.js')
   ]);
   const selectedCoach = ctx.query.get('coach') || '';
   const classes = all.filter(row => !selectedCoach || assignedCoaches(row).includes(selectedCoach));
@@ -76,9 +127,9 @@ export async function schedule(ctx) {
     aria-label="${monthDay(day)} ${weekdays[weekday(day)]}"><span>${weekdays[weekday(day)]}</span><b>${Number(day.slice(8))}</b></a></div>`);
   const cells = days.map(day => {
     const lessons = classes.filter(row => row.date === day);
-    return html`<div class="${day === date ? 'current' : ''}"><a class="cal-day" href="${dayUrl(day)}" aria-label="查看${monthDay(day)}排课">
-      ${lessons.length ? lessons.map(row => html`<article><time>${hours(row)}</time><strong>${row.title}</strong>
-        <small>${coach(row.coachName)} · ${kindTag(row)} · ${row.bookedCount + ' / ' + row.capacity + ' 人' + (showsClosed(row) ? ' · 已停开' : '')}</small>${row.type === 'GROUP' ? html`<small>${feeLabel(row)}</small>` : ''}</article>`) : html`<span class="dash">—</span>`}</a></div>`;
+    return html`<div class="${day === date ? 'current' : ''}">${lessons.length ?
+      lessons.map(row => calendarLesson(row, dayUrl(day))) :
+      html`<a class="cal-day" href="${dayUrl(day)}" aria-label="查看${monthDay(day)}排课"><span class="dash">—</span></a>`}</div>`;
   });
   const duration = first.slice(0, 7) === days[6].slice(0, 7) ? Number(days[6].slice(8)) + '日' : monthDay(days[6]);
   const root = ctx.show(html`${title('排课', buttons(link('周期模板', 'classTemplates', { date }, 'wb outline'),
@@ -93,7 +144,9 @@ export async function schedule(ctx) {
     <div class="cal"><div class="calhead">${heads}</div><div class="calbody">${cells}</div></div>
     ${box(monthDay(date) + ' · ' + weekdays[weekday(date)], classTable(dailyLessons, date))}`);
   if (!root) return;
-  bindTrainingNotices(ctx, root, dailyLessons.filter(row => row.type === 'GROUP'), date, context.coaches);
+  bindAgenda(ctx, root, classes, date, context.coaches);
+  ctx.scheduleDrafts.lessons ??= new Map();
+  bindTrainingNotices(ctx, root, dailyLessons.filter(row => row.type === 'GROUP'), date, ctx.scheduleDrafts.lessons);
   for (const button of root.querySelectorAll('[data-delete]')) button.onclick = () => ctx.perform(async () => {
     const row = classes.find(item => item.id === button.dataset.delete);
     const bookedCount = row.type === 'PRIVATE' ? 1 : row.bookedCount;
@@ -148,7 +201,7 @@ export async function newClass(ctx) {
   if (!copy) return classEditor(ctx, context, context.coaches);
   const first = mondayOfWeek(ctx.query.get('date'));
   if (!first) throw Error('请选择历史课程。');
-  const rows = await ctx.api('/schedule?view=week&date=' + first);
+  const rows = await ctx.api(weekSchedule(first));
   const source = rows.find(item => item.id === copy && item.type === 'GROUP' && Date.parse(item.startsAt) <= Date.now());
   if (!source) throw Error('未找到这节历史课程。');
   const choices = [...context.coaches];

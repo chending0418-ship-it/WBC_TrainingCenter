@@ -1,14 +1,14 @@
-import { adjacentWeek, goToAgendaDay, weekAgenda } from '../../lib/week-agenda';
+import { adjacentWeek, adminWeekPath, agendaSummary, goToAgendaDay, weekAgenda } from '../../lib/week-agenda';
 import { coachLabel } from '../../lib/coach-avatar';
 import { assignedCoachIds, changeClassCoaches, classCoachEditor } from '../../lib/class-coaches';
-import { allowPage, hasFreshRead } from '../../lib/session';
-import type { CreatedClasses, ClassDraft, ClassStatus, Coach, CoachHours, ManagedLesson, ManagedTemplate } from '../../../../../packages/shared/contracts.js';
+import { allowPage, hasFreshRead, invalidateRead } from '../../lib/session';
+import type { AdminAgendaItem, CreatedClasses, ClassDraft, ClassStatus, Coach, CoachHours, ManagedTemplate } from '../../../../../packages/shared/contracts.js';
 import { errorMessage } from '../../lib/client';
-import { addDays, mondayOfWeek } from '../../lib/private-availability';
+import { addDays } from '../../lib/private-availability';
 import { datetime, localTimestamp, timeRange } from '../../lib/display';
 import { confirmAction, dayOfWeek, minuteString, parseMinutes, staffApi, staffContext, staffWrite, weekdays } from '../../lib/staff';
 
-type ClassRow = ManagedLesson & { timeLabel: string; coachLabel: string; names: string; editable: boolean };
+type ClassRow = AdminAgendaItem & { timeLabel: string; coachLabel: string; names: string; editable: boolean };
 type TemplateRow = ManagedTemplate & { timetable: string; coachLabel: string };
 type WeeklyHours = { weekday: number; label: string; windows: CoachHours['windows']; summary: string };
 
@@ -25,7 +25,8 @@ Page({
     authorized: false,
     mode: 'classes',
     saved: [] as { id: string; label: string }[],
-    date: '', today: '', lastDate: '', dayLabel: '',
+    // Viewing internal training is independent of the 30-day booking window for new classes.
+    date: '', today: '', lastDate: '', agendaEnd: '2999-12-31', dayLabel: '', agendaSummary: '',
     loading: true, loadError: '', saveError: '', busy: false,
     coaches: [] as Coach[], coachIndex: 0,
     groups: [] as ReturnType<typeof weekAgenda<ClassRow>>['groups'],
@@ -37,8 +38,22 @@ Page({
     exceptions: [] as (CoachHours['exceptions'][number] & { label: string })[],
     blocking: false, blockStart: '', blockEnd: '', blockReason: ''
   },
+  focusDate: '',
   onLoad(options) {
-    if (options.date && /^\d{4}-\d{2}-\d{2}$/.test(options.date)) this.setData({ date: options.date, expandedId: options.id || '' });
+    if (options.date && /^\d{4}-\d{2}-\d{2}$/.test(options.date)) {
+      this.setData({ date: options.date, expandedId: options.id || '' });
+      if (options.id) this.focusDate = options.date;
+    }
+  },
+  async onPullDownRefresh() {
+    try {
+      const { authorized, editor, loading, busy, mode, date } = this.data;
+      if (!authorized || editor || loading || busy) return;
+      invalidateRead('/api/admin' + (mode === 'classes' ? adminWeekPath(date) : '/class-templates'));
+      await this.load();
+    } finally {
+      wx.stopPullDownRefresh();
+    }
   },
   onShow() {
     const authorized = allowPage('ADMIN');
@@ -63,22 +78,28 @@ Page({
     const current = ++request;
     const {date,mode}=this.data;
     if(!date)return;
-    const path=mode==='classes'?'/schedule?date='+mondayOfWeek(date)+'&view=week':'/class-templates';
+    const path = mode === 'classes' ? adminWeekPath(date) : '/class-templates';
     this.setData({ loading: Boolean(path && path !== this.shownPath && !hasFreshRead('/api/admin' + path)), loadError: '', dayLabel: weekdays[dayOfWeek(date)] });
     try {
       if (mode === 'classes') {
-        const classes = await staffApi<ManagedLesson[]>(path);
+        const classes = await staffApi<AdminAgendaItem[]>(path);
         const now = new Date().toISOString();
         if (current !== request) return;
         const byDate = new Map<string, ClassRow[]>();
         for (const row of classes) {
           const day = byDate.get(row.date) ?? [];
           day.push({ ...row, timeLabel: timeRange(row.startsAt, row.endsAt), coachLabel: coachLabel(row.coachName),
-            editable: row.startsAt > now,
-            names: row.type === 'PRIVATE' ? row.childName : row.attendees.map(attendee => attendee.childName).join('、') });
+            editable: row.type !== 'INTERNAL' && row.startsAt > now,
+            names: row.type === 'PRIVATE' ? row.childName : row.type === 'GROUP' ? row.attendees.map(attendee => attendee.childName).join('、') : '' });
           byDate.set(row.date, day);
         }
-        this.setData(weekAgenda(date, this.data.today, this.data.lastDate, byDate, true));
+        const week = weekAgenda(date, this.data.today, this.data.agendaEnd, byDate, true);
+        const internal = classes.filter(row => row.type === 'INTERNAL').length;
+        const dates = week.dates.map(day => {
+          const periods = byDate.get(day.date)?.filter(row => row.type === 'INTERNAL').length ?? 0;
+          return periods ? { ...day, summary: agendaSummary(day.count - periods, periods) } : day;
+        });
+        this.setData({ ...week, dates, agendaSummary: internal ? agendaSummary(week.total - internal, internal) : '' });
       } else if (mode === 'templates') {
         const templates = await staffApi<ManagedTemplate[]>(path);
         if (current === request) this.setData({ templates: templates.map(template => ({
@@ -90,7 +111,13 @@ Page({
     } catch (error) {
       if (current === request) this.setData({ loadError: errorMessage(error) });
     } finally {
-      if (current === request) this.setData({ loading: false });
+      if (current === request) {
+        const focus = this.focusDate;
+        this.focusDate = '';
+        this.setData({ loading: false }, () => {
+          if (focus && !this.data.loadError && current === request) wx.pageScrollTo({ selector: '#agenda-' + focus, duration: 0 });
+        });
+      }
     }
   },
   changeMode(event: WechatMiniprogram.TouchEvent) {
@@ -100,9 +127,9 @@ Page({
     void this.refresh();
   },
   changeWeek(event: WechatMiniprogram.TouchEvent) {
-    const { date, today, lastDate, busy } = this.data;
+    const { date, today, agendaEnd, busy } = this.data;
     if (busy || !date) return;
-    const next = adjacentWeek(date, Number(event.currentTarget.dataset.step), today, lastDate);
+    const next = adjacentWeek(date, Number(event.currentTarget.dataset.step), today, agendaEnd);
     if (!next) return;
     this.setData({ date: next, saved: [], expandedId: '', saveError: '' });
     void this.refresh();
@@ -111,7 +138,7 @@ Page({
     const day = this.data.dates.find(item => item.date === event.currentTarget.dataset.date);
     if (!day || day.outside || this.data.busy) return;
     this.setData({ date: day.date });
-    goToAgendaDay(day.date, day.count, '暂无课程');
+    goToAgendaDay(day.date, day.count, '暂无安排');
   },
   toggleDetails(event: WechatMiniprogram.TouchEvent) {
     const id = String(event.currentTarget.dataset.id);
@@ -134,7 +161,7 @@ Page({
   newClass() {
     const repeat = this.data.mode === 'templates';
     this.setData({
-      editor: { id: '', title: '', trainingPlan: '', venue: '训练室 A', date: repeat || this.data.date < this.data.today ? this.data.today : this.data.date,
+      editor: { id: '', title: '', trainingPlan: '', venue: '训练室 A', date: repeat || this.data.date < this.data.today || this.data.date > this.data.lastDate ? this.data.today : this.data.date,
         time: '17:30', extraTimes: [], capacity: '6', classKind:'LARGE', feeHours: '1', endTime:'18:30', feeEdited:false,
         status: 'PUBLISHED', ...classCoachEditor(this.data.coaches), repeat },
       days: weekdays.map((label, index) => ({ label, index, active: false })), saveError: ''
@@ -307,10 +334,30 @@ Page({
       this.setData({ busy: false });
     }
   },
+  async cancelTraining(event: WechatMiniprogram.TouchEvent) {
+    if (this.data.busy || !allowPage('ADMIN')) return;
+    const row = this.data.groups.flatMap(day => day.lessons).find(item => item.id === event.currentTarget.dataset.id);
+    if (row?.type !== 'INTERNAL') return;
+    this.setData({ busy: true, saveError: '' });
+    try {
+      const message = row.date + '「' + row.title + '」的全部 ' + row.periodCount +
+        ' 个时段将从管理员和相关教练的日程中移除。已保存的通知及历史版本都会保留。';
+      if (!await confirmAction('取消整份通知的日程？', message, '全部移出')) return;
+      await staffApi('/internal-trainings/' + encodeURIComponent(row.noticeId) + '/cancel', 'POST', { revision: row.revision });
+      this.setData({ expandedId: '' });
+      await this.refresh();
+      wx.showToast({ title: '已取消全部时段', icon: 'none' });
+    } catch (error) {
+      this.setData({ saveError: errorMessage(error) });
+      await this.refresh();
+    } finally {
+      this.setData({ busy: false });
+    }
+  },
   async deleteLesson(event: WechatMiniprogram.TouchEvent) {
     const id = String(event.currentTarget.dataset.id);
     const row = this.data.groups.flatMap(day => day.lessons).find(item => item.id === id);
-    if (this.data.busy || !row || Date.parse(row.startsAt) <= Date.now()) return;
+    if (this.data.busy || !row || row.type === 'INTERNAL' || Date.parse(row.startsAt) <= Date.now()) return;
     const bookedCount = row.type === 'PRIVATE' ? 1 : row.bookedCount;
     this.setData({ busy: true, saveError: '', saved: [] });
     try {

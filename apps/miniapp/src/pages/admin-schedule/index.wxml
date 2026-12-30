@@ -81,15 +81,32 @@
       <view>{{loadError}}</view><button class="button quiet" bindtap="load" hover-class="press">重新查询</button>
     </view>
     <block wx:elif="{{mode === 'classes'}}">
-      <template is="week" data="{{weekLabel, hasPrevious, hasNext, dates, today, lastDate, date, canPick: true, allowHistory: true, showDays: true, busy}}" />
-      <view class="agenda-heading"><text class="agenda-title" role="heading" aria-level="2">班次安排</text><text class="agenda-count">{{groups.length}} 天有课 · 共 {{total}} 节</text></view>
+      <template is="week" data="{{weekLabel, hasPrevious, hasNext, dates, today, lastDate: agendaEnd, date, canPick: true, allowHistory: true, showDays: true, busy}}" />
+      <view class="agenda-heading"><text class="agenda-title" role="heading" aria-level="2">{{agendaSummary ? '周日程' : '班次安排'}}</text>
+        <text class="agenda-count">{{agendaSummary || groups.length + ' 天有课 · 共 ' + total + ' 节'}}</text>
+      </view>
       <view wx:if="{{saveError}}" class="form-error">{{saveError}}</view>
-      <view wx:if="{{!total}}" class="message">本周暂无课程。</view>
+      <view wx:if="{{!total}}" class="message">本周暂无安排。</view>
       <view wx:for="{{groups}}" wx:for-item="day" wx:key="date" id="agenda-{{day.date}}" class="agenda-day">
         <view class="agenda-stamp {{day.date === today ? 'stamp-today' : ''}}"><text class="stamp-number">{{day.day}}</text><text class="stamp-weekday">{{day.weekday}}</text></view>
         <view>
           <view wx:for="{{day.lessons}}" wx:key="id" class="agenda-card {{item.status === 'CLOSED' ? 'agenda-closed' : ''}}">
-            <view wx:if="{{item.status === 'CLOSED' && expandedId !== item.id}}" class="closed-summary">
+            <block wx:if="{{item.type === 'INTERNAL'}}">
+              <view class="agenda-line"><text class="agenda-time">{{item.timeLabel}}</text><text class="kind-tag internal-tag">内部训练</text></view>
+              <text class="agenda-name">{{item.title}}</text>
+              <view class="agenda-bottom">
+                <text class="agenda-note">{{item.venue}} · {{item.coachLabel}}</text>
+                <button class="manage-toggle" data-id="{{item.id}}" bindtap="toggleDetails" aria-expanded="{{expandedId === item.id}}" disabled="{{busy}}" hover-class="press">{{expandedId === item.id ? '收起' : '详情'}}</button>
+              </view>
+              <view wx:if="{{expandedId === item.id}}" class="agenda-details">
+                <view class="agenda-note training-plan">训练计划 · {{item.trainingPlan || '未填写'}}</view>
+                <view class="agenda-bottom">
+                  <text class="agenda-note">此通知共 {{item.periodCount}} 个时段</text>
+                  <button class="manage-toggle cancel-training" data-id="{{item.id}}" bindtap="cancelTraining" disabled="{{busy}}" hover-class="press">取消日程</button>
+                </view>
+              </view>
+            </block>
+            <view wx:elif="{{item.status === 'CLOSED' && expandedId !== item.id}}" class="closed-summary">
               <view><text class="agenda-time">{{item.timeLabel}}</text><text class="agenda-name">{{item.title}}</text><text class="kind-tag">{{hr.source(item.classKind)}}</text></view>
               <view class="closed-actions"><text class="agenda-state">已停开</text><button class="manage-toggle" data-id="{{item.id}}" bindtap="toggleDetails" aria-expanded="false" disabled="{{busy}}" hover-class="press">详情</button></view>
             </view>
@@ -103,7 +120,7 @@
                 <button class="manage-toggle" data-id="{{item.id}}" bindtap="toggleDetails" aria-expanded="{{expandedId === item.id}}" disabled="{{busy}}" hover-class="press">{{expandedId === item.id ? '收起' : '详情'}}</button>
               </view>
             </block>
-            <view wx:if="{{expandedId === item.id}}" class="agenda-details">
+            <view wx:if="{{item.type !== 'INTERNAL' && expandedId === item.id}}" class="agenda-details">
               <view wx:if="{{!item.editable || item.trainingPlan}}" class="agenda-note training-plan">训练计划 · {{item.trainingPlan || '未填写'}}</view>
               <view wx:if="{{!item.editable}}" class="agenda-note">已确认队员 · {{item.names || '暂无'}}</view>
               <navigator wx:if="{{item.type === 'GROUP' && item.status === 'PUBLISHED' && item.bookedCount && !busy}}" class="button quiet conversion-entry" url="/pages/admin-conversion/index?id={{item.id}}">转换课型</navigator>
