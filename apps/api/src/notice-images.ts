@@ -12,6 +12,15 @@ function invalid(): never {
   throw new ApiError(400, 'INVALID_NOTICE', '通知内容或图片有误，请检查后重试。');
 }
 
+// Scope both image keys so older tabs cannot replace a newly wrapped layer.
+// Drafts and confirmed text revisions are independent of the image layout.
+function layoutPrefix(query: unknown) {
+  const { layout } = object(query);
+  if (layout === undefined) return '';
+  if (layout === '2') return 'v2:';
+  invalid();
+}
+
 function cleanItems(value: unknown) {
   if (!Array.isArray(value) || !value.length || value.length > 8) invalid();
   function text(input: unknown, limit: number) {
@@ -52,7 +61,9 @@ export function registerNoticeImages(app: FastifyInstance, db: DatabaseSync, clo
   }
   app.get('/api/admin/training-notices/layers/:revision', async (request, reply) => {
     check(request.headers.authorization);
-    const result = read.get(requiredText(object(request.params).revision));
+    const revision = requiredText(object(request.params).revision);
+    if (revision.includes(':')) invalid();
+    const result = read.get(layoutPrefix(request.query) + revision);
     if (!result) return reply.header('Cache-Control', 'no-store').code(204).send();
     return reply.header('Cache-Control', 'private, no-store').type('image/webp').send(Buffer.from(result.layer as Uint8Array));
   });
@@ -60,6 +71,7 @@ export function registerNoticeImages(app: FastifyInstance, db: DatabaseSync, clo
   app.post('/api/admin/training-notices/save', { bodyLimit: 6 * 1024 * 1024 }, async (request, reply) => {
     check(request.headers.authorization);
     reply.header('Cache-Control', 'no-store');
+    const prefix = layoutPrefix(request.query);
     const { lessons, layer } = object(request.body);
     if (!Array.isArray(lessons) || !lessons.length || lessons.length > 2) invalid();
     function current() {
@@ -79,8 +91,8 @@ export function registerNoticeImages(app: FastifyInstance, db: DatabaseSync, clo
     const [a,b] = current();
     if (b && (a.snapshot.endsAt > b.snapshot.startsAt || venueDate(a.snapshot.startsAt) !== venueDate(b.snapshot.startsAt)
         || a.snapshot.venue !== b.snapshot.venue || a.snapshot.coachName !== b.snapshot.coachName)) invalid();
-    const saved = a.revision && (!b || b.revision) && exists.get(b ? a.revision + '.' + b.revision : a.revision);
-    if (saved) return { revisions: b ? [a.revision, b.revision] : [a.revision] };
+    const previous = b ? [a.revision, b.revision] : [a.revision];
+    if (previous.every(Boolean) && exists.get(prefix + previous.join('.'))) return { revisions: previous };
     const image = layer == null ? undefined : await imageLayer(layer);
     return transaction(db, () => {
       const rows = current();
@@ -91,10 +103,10 @@ export function registerNoticeImages(app: FastifyInstance, db: DatabaseSync, clo
         save.run(row.id, row.fingerprint, row.items, revision);
         return revision;
       });
-      const key = revisions.join('.');
+      const key = prefix + revisions.join('.');
       if (!exists.get(key)) {
         if (!image) throw new ApiError(409, 'NOTICE_STALE', '通知已变更，请刷新课表后保存。');
-        put.run(JSON.stringify(rows.map(r => r.id)), key, image, clock().toISOString());
+        put.run(prefix + JSON.stringify(rows.map(r => r.id)), key, image, clock().toISOString());
       }
       return { revisions };
     });

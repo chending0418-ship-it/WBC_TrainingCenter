@@ -745,6 +745,7 @@ dialog .w-field { margin-top: 16px; }
 .training-notice > header { border-bottom: 1px solid var(--line); }
 .training-notice > footer { border-top: 1px solid var(--line); }
 .training-notice > header .secondary { margin-top: 3px; }
+.training-notice .notice-coach { display: inline-block; white-space: nowrap; }
 .training-notice button { flex: none; }
 .training-notice .txt:disabled { color: #a5979b; }
 .training-notice .error { margin: 0; color: #88243a; }

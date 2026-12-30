@@ -69,7 +69,9 @@ function openNotice(ctx, root, main, matches, draftFor) {
   dialog.setAttribute('aria-label', '生成训练通知');
   dialog.innerHTML = html`
     <header><div><h2>生成训练通知</h2>
-      <div class="secondary">${date} ${weekdays[weekday(date)]} · ${venue} · ${coachName}</div></div>
+      <div class="secondary">${date} ${weekdays[weekday(date)]} · ${venue} · ${coachName.split('、').map((name, i, names) =>
+        html`<span class="notice-coach">${name}${i < names.length - 1 ? '、' : ''}</span>`)}
+      </div></div>
       <button class="txt" data-close autofocus>关闭</button></header>
     <div class="notice-body">
       <div class="notice-editor">
