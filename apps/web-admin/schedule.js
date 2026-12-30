@@ -81,7 +81,9 @@ export async function schedule(ctx) {
         <small>${coach(row.coachName)} · ${kindTag(row)} · ${row.bookedCount + ' / ' + row.capacity + ' 人' + (showsClosed(row) ? ' · 已停开' : '')}</small>${row.type === 'GROUP' ? html`<small>${feeLabel(row)}</small>` : ''}</article>`) : html`<span class="dash">—</span>`}</a></div>`;
   });
   const duration = first.slice(0, 7) === days[6].slice(0, 7) ? Number(days[6].slice(8)) + '日' : monthDay(days[6]);
-  const root = ctx.show(html`${title('排课', buttons(link('周期模板', 'classTemplates', { date }, 'wb outline'), link('＋ 新增课程', 'newClass', { date }, 'wb')))}
+  const root = ctx.show(html`${title('排课', buttons(link('周期模板', 'classTemplates', { date }, 'wb outline'),
+    html`<button type="button" class="wb outline" data-manual-notice>＋ 新增训练通知</button>`,
+    link('＋ 新增课程', 'newClass', { date }, 'wb')))}
     <div class="tool-row"><b class="week-range">${monthDay(first)} — ${duration}</b>${buttons(
       link('上一周', 'schedule', { date: addDays(date, -7), coach: selectedCoach }, 'wb outline'),
       link('本周', 'schedule', { date: context.today, coach: selectedCoach }, 'wb outline'),
@@ -90,7 +92,7 @@ export async function schedule(ctx) {
     <div class="cal"><div class="calhead">${heads}</div><div class="calbody">${cells}</div></div>
     ${box(monthDay(date) + ' · ' + weekdays[weekday(date)], classTable(dailyLessons, date))}`);
   if (!root) return;
-  bindTrainingNotices(ctx, root, dailyLessons.filter(row => row.type === 'GROUP'));
+  bindTrainingNotices(ctx, root, dailyLessons.filter(row => row.type === 'GROUP'), date);
   for (const button of root.querySelectorAll('[data-delete]')) button.onclick = () => ctx.perform(async () => {
     const row = classes.find(item => item.id === button.dataset.delete);
     const bookedCount = row.type === 'PRIVATE' ? 1 : row.bookedCount;

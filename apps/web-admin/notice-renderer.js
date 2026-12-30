@@ -76,8 +76,9 @@ function layout(ctx, lessons) {
   let y = 467 + band;
   const sections = lessons.map((lesson, i) => {
     if (i) y += 117;
-    const start = time(lesson.startsAt), end = time(lesson.endsAt);
-    const part = start < '06:00' ? '清晨' : start < '12:00' ? '上午' : start < '18:00' ? '下午' : '晚间';
+    const start = lesson.startsAt ? time(lesson.startsAt) : '--:--';
+    const end = lesson.endsAt ? time(lesson.endsAt) : '--:--';
+    const part = !lesson.startsAt ? '时段' : start < '06:00' ? '清晨' : start < '12:00' ? '上午' : start < '18:00' ? '下午' : '晚间';
     const top = y;
     y += 80;
     const rows = lesson.items.map(({ title, details }, index) => {
@@ -163,7 +164,7 @@ export function paintLayer(canvas, lessons) {
     ctx.fillText(value, x, y, width);
   }
   drawTitle(ctx, lessons);
-  drawDate(ctx, lessons[0].date);
+  if (lessons[0].date) drawDate(ctx, lessons[0].date);
   box(0, 367, 1080, band, '#f4eee5');
   box(0, 367 + band, 1080, height - 367 - band, '#fffdf9');
   box(605, 406, 1.4, band - 77, '#cdbcaa');

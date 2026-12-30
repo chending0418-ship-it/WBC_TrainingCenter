@@ -18,7 +18,21 @@ function organize(ctx, draft) {
   }).finally(() => { draft.pending = null; });
 }
 
-export function bindTrainingNotices(ctx, root, rows) {
+export function bindTrainingNotices(ctx, root, rows, date) {
+  const manual = root.querySelector('[data-manual-notice]');
+  let draft;
+  manual.onclick = async () => {
+    if (!ctx.active() || root.querySelector('dialog[open]')) return;
+    manual.disabled = true;
+    try {
+      const { openManualNotice, freshNotice } = await import('./manual-notice.js');
+      if (ctx.active() && !root.querySelector('dialog[open]')) {
+        draft ??= freshNotice(date);
+        openManualNotice(ctx, root, draft, date);
+      }
+    } catch { ctx.notice('通知编辑器加载失败，请刷新后重试。'); }
+    finally { manual.disabled = false; }
+  };
   // Keep in-flight requests and manual changes with this schedule view only.
   const drafts = new Map();
   function draftFor(row) {
@@ -42,7 +56,30 @@ export function bindTrainingNotices(ctx, root, rows) {
   }
 }
 
-function itemFields(item, index) {
+export function bindItems(fields, items, redraw, update) {
+  fields.querySelectorAll('.notice-item').forEach((field, index) => {
+    const item = items[index];
+    field.oninput = () => {
+      item.title = field.querySelector('input').value;
+      item.details = field.querySelector('textarea').value.split('\n');
+      update(100);
+    };
+    field.querySelector('[data-remove]').onclick = () => {
+      items.splice(index, 1);
+      if (!items.length) items.push(emptyItem());
+      redraw();
+      update();
+    };
+  });
+  fields.querySelector('[data-add]').onclick = () => {
+    items.push(emptyItem());
+    redraw();
+    fields.querySelectorAll('input')[items.length - 1].focus();
+    update();
+  };
+}
+
+export function itemFields(item, index) {
   return html`<div class="notice-item">
     <span>${String(index + 1).padStart(2, '0')}</span>
     <input data-title aria-label="项目 ${index + 1} 名称" placeholder="训练项目" value="${item.title}">
@@ -52,7 +89,7 @@ function itemFields(item, index) {
 }
 
 // A CSS-only reduction from the 2160 px original loses thin strokes on desktop.
-function thumbnail(canvas) {
+export function thumbnail(canvas) {
   const thumb = document.createElement('canvas');
   thumb.width = 540;
   thumb.height = Math.round(canvas.height * thumb.width / canvas.width);
@@ -60,6 +97,14 @@ function thumbnail(canvas) {
   context.imageSmoothingQuality = 'high';
   context.drawImage(canvas, 0, 0, thumb.width, thumb.height);
   return thumb;
+}
+
+export function downloadImage(blob, date, lessons) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'WBC训练通知-' + date + '-' + lessons.map(row => hours(row).replaceAll(':', '')).join('_') + '.png';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function openNotice(ctx, root, main, matches, draftFor) {
@@ -214,26 +259,7 @@ function openNotice(ctx, root, main, matches, draftFor) {
           <button class="txt" data-retry>重试</button></div>` : ''}
         ${items.map(itemFields)}
         <button class="txt" data-add ${items.length >= 8 ? 'disabled' : ''}>＋ 添加项目</button>`.value;
-      fields.querySelectorAll('.notice-item').forEach((field, index) => {
-        const item = items[index];
-        field.oninput = () => {
-          item.title = field.querySelector('input').value;
-          item.details = field.querySelector('textarea').value.split('\n');
-          preview(100);
-        };
-        field.querySelector('[data-remove]').onclick = () => {
-          items.splice(index, 1);
-          if (!items.length) items.push(emptyItem());
-          refresh();
-          preview();
-        };
-      });
-      fields.querySelector('[data-add]').onclick = () => {
-        items.push(emptyItem());
-        refresh();
-        fields.querySelectorAll('input')[items.length - 1].focus();
-        preview();
-      };
+      bindItems(fields, items, refresh, preview);
       if (error) fields.querySelector('[data-retry]').onclick = () => {
         if (items.some(item => item.title || item.details.some(Boolean)) &&
             !window.confirm('重新整理会替换本节课手动填写的内容，是否继续？')) return;
@@ -289,11 +315,7 @@ function openNotice(ctx, root, main, matches, draftFor) {
         draft.error = null;
       });
       contents.replaceChildren(...selected.map(section));
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = 'WBC训练通知-' + date + '-' + selected.map(draft => hours(draft.row).replaceAll(':', '')).join('_') + '.png';
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      downloadImage(blob, date, lessons);
       status.textContent = '通知已保存，已开始下载图片。';
     } catch (error) {
       if (!current()) return;

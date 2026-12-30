@@ -33,7 +33,7 @@ export function registerWebAdmin(app: FastifyInstance, clock: () => Date, demo: 
   app.get(root + '/club-header.webp', async (_request, reply) => reply.type(mime.webp)
     .header('Cache-Control', 'public, max-age=86400').send(await asset('club-header', 'webp')));
   for (const file of ['announcements.js', 'club.js', 'player-links.js', 'admin.css', 'app.js', 'ui.js', 'people.js',
-    'schedule.js', 'training-notice.js', 'notice-renderer.js', 'notice-storage.js', 'conversion.js', 'reviews.js', 'coaches.js', 'admin-booking.js']) {
+    'schedule.js', 'training-notice.js', 'manual-notice.js', 'notice-renderer.js', 'notice-storage.js', 'conversion.js', 'reviews.js', 'coaches.js', 'admin-booking.js']) {
     const [name, type] = file.split('.') as [string, 'css' | 'js'];
     app.get(root + '/' + file, async (_request, reply) => reply.type(mime[type]).send(await asset(name, type)));
   }

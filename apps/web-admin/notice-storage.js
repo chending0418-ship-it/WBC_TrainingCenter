@@ -36,7 +36,7 @@ export function trackLayer(canvas, encode) {
   layers.set(canvas, encode);
 }
 
-function png(canvas) {
+export function png(canvas) {
   return new Promise((resolve, reject) => canvas.toBlob(blob => {
     if (blob) resolve(blob);
     else reject(new Error('图片导出失败，请重试。'));
