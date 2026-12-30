@@ -820,3 +820,29 @@ dialog .w-field { margin-top: 16px; }
   .training-notice.expanded .notice-editor { display: block; }
   .notice-paper { padding: 6px 14px 16px; }
 }
+
+/* Standalone notices use the same editor and club artwork as scheduled notices. */
+.manual-info { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 0 14px; }
+.manual-notice .w-field { margin-top: 0; min-width: 0; }
+.manual-notice .w-field input { padding: 7px 9px; min-height: 38px; }
+.manual-period { display: flex; gap: 10px; align-items: center; margin: 5px 0 10px; font-size: 13px; color: var(--muted); }
+.manual-period input { min-width: 0; flex: 1; max-width: 130px; min-height: 37px; border: 1px solid #d6cbca; border-radius: 6px; padding: 5px 8px; font-size: 14px; color: var(--ink); background: white; }
+.manual-period > span, .manual-period button { white-space: nowrap; }
+.manual-period > span:first-child { min-width: 42px; }
+.manual-period button { margin-left: auto; }
+.manual-plan { margin-top: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.manual-plan textarea { display: block; resize: vertical; min-height: 78px; }
+.manual-plan .w-field { margin-bottom: 8px; }
+.plan-actions { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.plan-actions .wb { padding: 6px 14px; }
+.manual-notice [data-lessons] { padding-top: 15px; }
+.manual-notice .notice-item { margin-top: 10px; }
+.manual-notice [role=status] { flex: 1; }
+@media (max-width: 520px) {
+  .manual-period { flex-wrap: wrap; gap: 5px; }
+  .manual-period > span:first-child { min-width: 33px; }
+  .manual-period input { max-width: none; padding-inline: 3px; }
+  .manual-info { grid-template-columns: minmax(0, 1fr); }
+  .manual-notice > footer { flex-wrap: wrap; gap: 8px; }
+  .manual-notice [role=status] { order: -1; flex-basis: 100%; }
+}
