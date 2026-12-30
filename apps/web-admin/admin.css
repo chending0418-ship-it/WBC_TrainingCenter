@@ -846,3 +846,48 @@ dialog .w-field { margin-top: 16px; }
   .manual-notice > footer { flex-wrap: wrap; gap: 8px; }
   .manual-notice [role=status] { order: -1; flex-basis: 100%; }
 }
+
+/* Manual notices share the club roster and the existing poster editor. */
+.manual-info [data-notice-coaches] { min-width: 0; margin-bottom: 11px; }
+.notice-coach-label, .saved-notices header, .saved-notices footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.notice-coach-label .txt, .notice-selection .txt { font-size: 13px; padding: 0; }
+.manual-info .w-select {
+  appearance: none;
+  height: 38px;
+  padding: 7px 26px 7px 9px;
+  background: linear-gradient(45deg, transparent 50%, #66595b 50%) right 14px center / 5px 5px no-repeat,
+    linear-gradient(135deg, #66595b 50%, transparent 50%) right 9px center / 5px 5px no-repeat, white;
+}
+.notice-selection { display: flex; gap: 5px; flex-wrap: wrap; }
+.notice-selection .txt {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  margin-top: 5px;
+  padding: 4px 8px;
+  background: #f6edef;
+  border-radius: 5px;
+}
+.notice-add-coach { padding: 10px; margin-top: 8px; background: #f8f5f3; border-radius: 6px; }
+.notice-add-coach .w-field { margin-bottom: 4px; }
+.notice-add-coach .buttons { gap: 12px; margin-top: 8px; }
+.notice-add-coach .wb { min-height: 32px; padding: 5px 9px; font-size: 13px; }
+.saved-notices { width: min(890px, 94vw); max-height: 84vh; padding: 0; }
+.saved-notices[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.saved-notices header { padding: 18px 22px; }
+.saved-notices header .secondary { margin-top: 4px; }
+.saved-notices [data-list] { overflow: auto; overscroll-behavior: contain; }
+.saved-notices td { overflow-wrap: anywhere; max-width: 225px; }
+.saved-notices td:first-child, .saved-notices td:last-child { white-space: nowrap; }
+.saved-notices footer { padding: 12px 22px; }
+.saved-notices footer:has([role=status]:empty):has([hidden]) { display: none; }
+.saved-notices [data-more] { margin-left: auto; }
+@media (max-width: 650px) {
+  .manual-notice > footer { justify-content: flex-end; }
+  .manual-notice > footer .wb { padding-inline: 10px; }
+}

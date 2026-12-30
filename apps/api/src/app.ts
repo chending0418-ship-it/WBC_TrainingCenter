@@ -21,6 +21,7 @@ import { staffSchedule } from './staff-schedule.ts';
 import { registerStaffRoutes } from './staff.ts';
 import { venueDate } from './time.ts';
 import { registerNoticeImages } from './notice-images.ts';
+import { registerManualNotices } from './manual-notices.ts';
 import { registerWebAdmin, webAdminUrl } from './web-admin.ts';
 import { registerTrainingNotice, type TrainingNoticeClient } from './training-notice.ts';
 import { registerCourseShares } from './course-share.ts';
@@ -207,6 +208,7 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
   const authorizeWeb = registerWebAdmin(app, clock, demo, webAdminPassword);
   registerTrainingNotice(app, db, clock, authorizeWeb, trainingNotice);
   registerNoticeImages(app, db, clock, authorizeWeb);
+  registerManualNotices(app, db, clock, authorizeWeb);
   registerStaffRoutes(app, db, clock, service, scheduling, demo, auth && (header => auth.authorize(header, 'ADMIN')), authorizeWeb, wechat?.appId);
   registerCoachRoutes(app, db, clock, demo, auth && (header => auth.authorize(header, 'COACH')));
   return app;

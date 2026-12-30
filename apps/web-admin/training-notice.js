@@ -18,21 +18,25 @@ function organize(ctx, draft) {
   }).finally(() => { draft.pending = null; });
 }
 
-export function bindTrainingNotices(ctx, root, rows, date) {
+export function bindTrainingNotices(ctx, root, rows, date, coaches) {
   const manual = root.querySelector('[data-manual-notice]');
-  let draft;
-  manual.onclick = async () => {
+  const saved = root.querySelector('[data-saved-notices]');
+  let library;
+  async function openManual(savedOnly) {
     if (!ctx.active() || root.querySelector('dialog[open]')) return;
-    manual.disabled = true;
+    manual.disabled = saved.disabled = true;
     try {
-      const { openManualNotice, freshNotice } = await import('./manual-notice.js');
+      const { manualLibrary } = await import('./manual-library.js');
       if (ctx.active() && !root.querySelector('dialog[open]')) {
-        draft ??= freshNotice(date);
-        openManualNotice(ctx, root, draft, date);
+        library ??= manualLibrary(ctx, root, date, coaches);
+        if (savedOnly) library.browse();
+        else library.create();
       }
     } catch { ctx.notice('通知编辑器加载失败，请刷新后重试。'); }
-    finally { manual.disabled = false; }
-  };
+    finally { manual.disabled = saved.disabled = false; }
+  }
+  manual.onclick = () => openManual(false);
+  saved.onclick = () => openManual(true);
   // Keep in-flight requests and manual changes with this schedule view only.
   const drafts = new Map();
   function draftFor(row) {

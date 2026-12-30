@@ -97,6 +97,26 @@ export function openDatabase(path: string): DatabaseSync {
     ) STRICT;
     PRAGMA user_version=30;`);
   });
+  if (Number(db.prepare('PRAGMA user_version').get()?.user_version) < 31) transaction(db, () => {
+    if (Number(db.prepare('PRAGMA user_version').get()?.user_version) >= 31) return;
+    // Independent of class sessions and current coach names. Each revision is
+    // immutable, while the operation log records only its identity and order.
+    db.exec(`CREATE TABLE IF NOT EXISTS manual_training_notices (
+      seq INTEGER PRIMARY KEY, notice_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0),
+      draft TEXT NOT NULL CHECK(json_valid(draft)), updated_at TEXT NOT NULL,
+      UNIQUE(notice_id,revision)
+    ) STRICT;
+    CREATE TRIGGER IF NOT EXISTS trace_manual_training_notices_INSERT AFTER INSERT ON manual_training_notices BEGIN
+      INSERT INTO business_changes(table_name,verb,entity_key,current,recorded_at)
+      VALUES ('manual_training_notices','INSERT',json_object('notice_id',NEW.notice_id),
+        json_object('seq',NEW.seq,'revision',NEW.revision),strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+    END;
+    CREATE TRIGGER IF NOT EXISTS immutable_manual_training_notices_UPDATE BEFORE UPDATE ON manual_training_notices
+      BEGIN SELECT RAISE(ABORT,'Append-only record'); END;
+    CREATE TRIGGER IF NOT EXISTS immutable_manual_training_notices_DELETE BEFORE DELETE ON manual_training_notices
+      BEGIN SELECT RAISE(ABORT,'Append-only record'); END;
+    PRAGMA user_version=31;`);
+  });
   return db;
 }
 

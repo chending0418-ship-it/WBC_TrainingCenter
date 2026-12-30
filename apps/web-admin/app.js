@@ -106,6 +106,7 @@ function invalidateAfterWrite(path, data) {
     else if (['classes','schedule','class-sessions','class-templates'].includes(resource))
       affected=['exports','schedule','classes','class-templates','bookings','overview','accounts','parents'].includes(name);
     else if (resource === 'announcements') affected = name === 'announcements';
+    else if (resource === 'manual-notices') affected = name === resource && (!readId || readId === id);
     else if (resource === 'player-links') {
       const player = new URLSearchParams(key.split('?')[1]).get('playerId');
       affected = (name === 'player-links' && (!player || player === data?.playerId)) ||
@@ -274,10 +275,16 @@ async function render() {
       invalidateAfterWrite(args[0], args[2]);
       const request = write(...args);
       pendingWrite = request;
-      try { return await request; }
-      finally {
+      let result;
+      try {
+        result = await request;
+        return result;
+      } finally {
         if (pendingWrite === request) {
           invalidateAfterWrite(args[0], args[2]);
+          if (result && args[0].startsWith('/manual-notices/')) {
+            reads.set(args[0], { until: Date.now() + freshForMs, promise: Promise.resolve(result) });
+          }
           pendingWrite = undefined;
         }
       }
