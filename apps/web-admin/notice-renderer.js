@@ -21,37 +21,57 @@ function loadHeader() {
   return header;
 }
 
-function lines(ctx, value, width) {
-  // A slight fit keeps a final punctuation mark or character off a line of its own.
-  if (ctx.measureText(value).width <= width * 1.055) return [value];
-  const result = [];
-  let line = '';
-  for (const char of value) {
-    if (line && ctx.measureText(line + char).width > width) {
-      const chars = [...line];
-      const tail = /[，。、！？；：）」》】”’]/u.test(char) && chars.length > 1 ? chars.pop() : '';
-      result.push(chars.join('').trimEnd());
-      line = tail;
+// Keep the break opportunities until after balancing. Re-slicing the final two
+// rows as strings could split a name or a word that had already fitted intact.
+function wrap(ctx, units, width, balance = 'short') {
+  const join = parts => parts.join('').trimStart();
+  const rows = [];
+  let row = [];
+  for (const unit of units) {
+    if (row.length && ctx.measureText(join(row) + unit).width > width) {
+      rows.push(row);
+      row = [];
     }
-    line += char;
+    row.push(unit);
   }
-  if (line) result.push(line);
-  if (result.length > 1 && result.at(-1).length <= 3) {
-    const tail = result.splice(-2).join('');
-    const split = Math.ceil(tail.length / 2);
-    const clause = [...tail.matchAll(/[，、；：]/gu)].map(m => m.index + 1)
-      .filter(k => k >= 4 && k <= tail.length - 4).sort((a, b) => Math.abs(a - split) - Math.abs(b - split))[0];
-    const k = clause || [...tail].slice(0, Math.ceil([...tail].length / 2)).join('').length;
-    result.push(tail.slice(0, k), tail.slice(k));
+  rows.push(row);
+  const result = rows.map(join);
+  if (rows.length > 1 && (balance === 'always' || (balance === 'short' && result.at(-1).length <= 3))) {
+    const tail = rows.at(-2).concat(row);
+    let best = Infinity;
+    for (let i = 1; i < tail.length; i++) {
+      const left = join(tail.slice(0, i));
+      const right = join(tail.slice(i));
+      const a = ctx.measureText(left).width, b = ctx.measureText(right).width;
+      if (Math.max(a, b) > width) continue;
+      const score = Math.abs(a - b) - (/[，、；：]$/u.test(left) ? width / 3 : 0);
+      if (score < best) {
+        best = score;
+        result.splice(-2, 2, left, right);
+      }
+    }
   }
   return result;
+}
+
+function lines(ctx, value, width) {
+  if (ctx.measureText(value).width <= width * 1.055) return [value];
+  // Prefer existing spaces. Within longer phrases keep Latin words, age groups,
+  // hyphenated terms and their punctuation intact when wrapping Chinese text.
+  const phrases = value.match(/\s*\S+/gu) || [];
+  const units = phrases.flatMap(phrase => {
+    if (ctx.measureText(phrase.trimStart()).width <= width) return [phrase];
+    return phrase.match(/\s*[（「《【“‘]*(?:[\p{Script=Latin}\p{N}]+(?:[.\-_'’/][\p{Script=Latin}\p{N}]+)*|.)[，。、！？；：）」》】”’.,!?]*/gu);
+  });
+  return wrap(ctx, units, width, phrases.length > 1 ? 'always' : 'short');
 }
 
 function layout(ctx, lessons) {
   const { coachName, venue } = lessons[0];
   ctx.font = '600 43px ' + sans;
   const venues = lines(ctx, venue, 490);
-  const coaches = lines(ctx, coachName.split('、').join('　'), 326);
+  const names = coachName.split('、').map(name => '　' + name.trim());
+  const coaches = wrap(ctx, names, 326, 'never');
   const band = 147 + 54 * (Math.max(venues.length, coaches.length) - 1);
   let y = 467 + band;
   const sections = lessons.map((lesson, i) => {
@@ -66,10 +86,11 @@ function layout(ctx, lessons) {
       }
       if (index) y += 63;
       ctx.font = '600 30.6px ' + sans;
-      const headings = lines(ctx, title, 234);
+      const headingWidth = details.length ? 234 : 862;
+      const headings = lines(ctx, title, headingWidth);
       ctx.font = '300 27.6px ' + sans;
       const body = details.flatMap(text => lines(ctx, text, 600));
-      const row = { y, headings, body };
+      const row = { y, headings, headingWidth, body };
       y += (Math.max(headings.length, body.length, 1) - 1) * 39.5;
       return row;
     });
@@ -94,6 +115,7 @@ function drawTitle(ctx, lessons) {
     const rows = single ? names : names.flatMap(name => lines(ctx, name, width));
     const step = size * 1.14;
     if (step * rows.length > 141) continue;
+    if (size > 12 && rows.some(row => ctx.measureText(row).width > width * 1.055)) continue;
     rows.forEach((row, i) => ctx.fillText(row, 76, 178 + size * 0.35 + (i - (rows.length - 1) / 2) * step, width));
     break;
   }
@@ -125,7 +147,7 @@ function drawDate(ctx, date) {
   ctx.restore();
 }
 
-function paintLayer(canvas, lessons) {
+export function paintLayer(canvas, lessons) {
   const ctx = canvas.getContext('2d');
   const { sections, venues, coaches, band, height } = layout(ctx, lessons);
   canvas.width = 2160;
@@ -157,9 +179,9 @@ function paintLayer(canvas, lessons) {
     box(335, top - 18, 41, 2.5, wine);
     text(end, 392, top + 1, 'bold 57px ' + digits, wine, 125);
     box(550, top - 18, 450, 1.3, '#c2aca2');
-    rows.forEach(({ y, headings, body }, i) => {
+    rows.forEach(({ y, headings, headingWidth, body }, i) => {
       text(String(i + 1).padStart(2,'0'), 80, y, 'italic 600 31px Baskerville,Georgia,serif', wine, 46);
-      headings.forEach((line, j) => text(line, 138, y + 39.5 * j, '600 30.6px ' + sans, ink, 234));
+      headings.forEach((line, j) => text(line, 138, y + 39.5 * j, '600 30.6px ' + sans, ink, headingWidth));
       body.forEach((line, j) => text(line, 401, y + 39.5 * j, '300 27.6px ' + sans, '#302d2b', 600));
     });
   }

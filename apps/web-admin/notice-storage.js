@@ -1,6 +1,7 @@
 // Each schedule view owns its cache. Keep in-flight downloads with the blobs.
 const stores = new WeakMap();
 const layers = new WeakMap();
+const layoutQuery = '?layout=2';
 
 function cacheFor(ctx) {
   if (!stores.has(ctx)) stores.set(ctx, new Map());
@@ -17,7 +18,7 @@ export async function storedLayer(ctx, lessons) {
   const key = lessons.map(item => item.revision).join('.');
   const cache = cacheFor(ctx);
   if (!cache.has(key)) {
-    const request = ctx.download('/training-notices/layers/' + key).then(blob => {
+    const request = ctx.download('/training-notices/layers/' + key + layoutQuery).then(blob => {
       if (blob.size) return blob;
       // The two individual sessions may not have been combined before.
       cache.delete(key);
@@ -60,7 +61,7 @@ export async function saveNotice(ctx, drafts, canvas) {
   const layer = encode && await png(encode());
   // Even on repeat downloads, verify the current class and editing revision.
   const [result, blob] = await Promise.all([
-    ctx.postQuote('/training-notices/save', { lessons, layer: layer ? await base64(layer) : undefined }),
+    ctx.postQuote('/training-notices/save' + layoutQuery, { lessons, layer: layer ? await base64(layer) : undefined }),
     png(canvas)
   ]);
   if (layer) remember(cacheFor(ctx), result.revisions.join('.'), layer);
