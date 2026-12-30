@@ -31,8 +31,9 @@ export function classTable(classes, editDate, showDate = false) {
       ${!privateLesson ? link('再来一课', 'newClass', { date: row.date, copy: row.id }, 'wb outline') : ''}</details>` : row.trainingPlan ? html`${name}<details><summary>训练计划</summary><div class="plan-text">${row.trainingPlan}</div></details>` : name;
     return [...(showDate ? [monthDay(row.date) + ' ' + weekdays[weekday(row.date)]] : []), hours(row), html`${kindTag(row)} ${course}${editDate && !privateLesson ? html`<small class="entry-note">${feeLabel(row)}</small>` : ''}`, cell, row.venue,
       privateLesson ? '1 / 1' : row.bookedCount + ' / ' + row.capacity, names?.length ? names : '暂无已确认队员', ...(editDate ? [html`<div class="conversion-actions">
+        ${row.type === 'GROUP' ? html`<button type="button" class="txt" data-training-notice="${row.id}">生成训练通知</button>` : ''}
         ${!privateLesson && row.status==='PUBLISHED' && row.bookedCount ? link('转换课型','conversion',{id:row.id,date:row.date}) : ''}
-        ${!past ? html`<button type="button" class="txt" data-delete="${row.id}">删除课程</button>` : !row.bookedCount || privateLesson || row.status!=='PUBLISHED' ? '—' : ''}
+        ${!past ? html`<button type="button" class="txt" data-delete="${row.id}">删除课程</button>` : privateLesson ? '—' : ''}
       </div>`] : [])];
   }), '当天暂无课程');
 }
@@ -64,9 +65,12 @@ export async function schedule(ctx) {
   const date = validDate(ctx.query.get('date')) ? ctx.query.get('date') : context.today;
   const first = mondayOfWeek(date) || mondayOfWeek(context.today);
   const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
-  const all = await ctx.api('/schedule?view=week&date=' + first);
+  const [all, { bindTrainingNotices }] = await Promise.all([
+    ctx.api('/schedule?view=week&date=' + first), import('./training-notice.js')
+  ]);
   const selectedCoach = ctx.query.get('coach') || '';
   const classes = all.filter(row => !selectedCoach || assignedCoaches(row).includes(selectedCoach));
+  const dailyLessons = classes.filter(row => row.date === date);
   const dayUrl = target => href('schedule', { date: target, coach: selectedCoach });
   const heads = days.map(day => html`<div class="${day === date ? 'current' : ''}"><a class="cal-day" href="${dayUrl(day)}"
     aria-label="${monthDay(day)} ${weekdays[weekday(day)]}"><span>${weekdays[weekday(day)]}</span><b>${Number(day.slice(8))}</b></a></div>`);
@@ -84,8 +88,9 @@ export async function schedule(ctx) {
       link('下一周', 'schedule', { date: addDays(date, 7), coach: selectedCoach }, 'wb outline'))}
       ${filter('教练', 'coach', [['', '全部'], ...context.coaches.map(c => [c.id, coach(c.name)])], selectedCoach)}</div>
     <div class="cal"><div class="calhead">${heads}</div><div class="calbody">${cells}</div></div>
-    ${box(monthDay(date) + ' · ' + weekdays[weekday(date)], classTable(classes.filter(row => row.date === date), date))}`);
+    ${box(monthDay(date) + ' · ' + weekdays[weekday(date)], classTable(dailyLessons, date))}`);
   if (!root) return;
+  bindTrainingNotices(ctx, root, dailyLessons.filter(row => row.type === 'GROUP'));
   for (const button of root.querySelectorAll('[data-delete]')) button.onclick = () => ctx.perform(async () => {
     const row = classes.find(item => item.id === button.dataset.delete);
     const bookedCount = row.type === 'PRIVATE' ? 1 : row.bookedCount;

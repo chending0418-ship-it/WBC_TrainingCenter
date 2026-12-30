@@ -721,3 +721,101 @@ dialog .w-field { margin-top: 16px; }
   .frame:has(.dashboard) .nav-item { height: 40px; }
   .frame:has(.dashboard) .nav-line { margin-block: 10px; }
 }
+
+/* Keep the poster visible while the editor scrolls. */
+.training-notice {
+  width: min(1060px, 95vw);
+  height: min(850px, 93vh);
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  box-shadow: 0 12px 44px #25111726;
+}
+.training-notice[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.training-notice > header, .training-notice > footer, .notice-preview > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.training-notice > header, .training-notice > footer { padding: 15px 22px; }
+.training-notice > header { border-bottom: 1px solid var(--line); }
+.training-notice > footer { border-top: 1px solid var(--line); }
+.training-notice > header .secondary { margin-top: 3px; }
+.training-notice button { flex: none; }
+.training-notice .txt:disabled { color: #a5979b; }
+.training-notice .error { margin: 0; color: #88243a; }
+.training-notice .secondary, .notice-editor { overflow-wrap: anywhere; }
+.notice-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+}
+.notice-editor, .notice-paper { overflow: auto; overscroll-behavior: contain; }
+.notice-editor { padding: 20px 22px; font-size: 14px; }
+.notice-combine { display: flex; align-items: center; gap: 14px; white-space: nowrap; margin-bottom: 16px; }
+.notice-combine .w-select { flex: 1; margin: 0; height: 36px; min-height: 0; padding: 5px 8px; }
+.notice-editor section + section { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.notice-lesson { font-weight: 600; font-size: 16px; margin-bottom: 6px; }
+.notice-lesson strong { color: var(--wine); margin-right: 6px; }
+.notice-editor summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.notice-editor details > div { white-space: pre-wrap; padding: 10px 0; }
+.notice-warning { margin-top: 12px; color: #765321; background: #fff7e8; border-radius: 6px; padding: 10px 12px; }
+.notice-warning button { padding: 0; }
+.notice-pending { padding-block: 24px; color: var(--muted); }
+.notice-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 16px 0 8px;
+}
+.notice-item span { color: var(--wine); font-weight: 600; }
+.notice-item input, .notice-item textarea {
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  padding: 6px 9px;
+  border: 1px solid #d6cbca;
+  border-radius: 6px;
+}
+.notice-item input { font-weight: 600; }
+.notice-item textarea { grid-column: 2 / -1; resize: vertical; min-height: 52px; }
+.notice-item button { color: var(--muted); font-size: 13px; font-weight: 400; }
+.notice-item button:hover { color: var(--wine); }
+.notice-preview {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  background: var(--canvas);
+  border-left: 1px solid var(--line);
+}
+.notice-preview > div:first-child { padding: 12px 22px 6px; font-size: 14px; }
+.notice-preview [data-check] {
+  margin: 0;
+  padding-inline: 20px;
+  border-radius: 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 100px;
+  overflow: auto;
+}
+.notice-paper { padding: 6px 20px 20px; }
+.notice-paper canvas { display: block; margin: auto; max-width: 100%; max-height: 100%; box-shadow: 0 2px 9px #2511171e; }
+.training-notice.expanded .notice-editor { display: none; }
+.training-notice.expanded .notice-body { grid-template-columns: minmax(0, 1fr); }
+.training-notice.expanded canvas { width: 100%; max-height: none; }
+@media (max-width: 760px) {
+  .training-notice > header, .training-notice > footer { padding: 12px 14px; }
+  .training-notice .notice-body { display: block; overflow: auto; }
+  .notice-editor { padding: 14px; }
+  .notice-preview { border: 0; }
+  .notice-preview > div:first-child { padding-inline: 14px; }
+  .notice-preview [data-zoom] { display: none; }
+  .training-notice.expanded .notice-editor { display: block; }
+  .notice-paper { padding: 6px 14px 16px; }
+}

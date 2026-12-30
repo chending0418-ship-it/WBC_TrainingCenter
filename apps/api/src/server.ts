@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.ts';
 import { openDatabase } from './database.ts';
 import { subscriptionConfig } from './subscription-config.ts';
+import { trainingNoticeClient } from './training-notice.ts';
 import { wechatMessageClient } from './wechat-message-client.ts';
 import { wechatLoginConfig } from './wechat-login.ts';
 
@@ -21,7 +22,9 @@ mkdirSync(dirname(path), { recursive: true });
 const configuration = subscriptionConfig(process.env.WBC_WECHAT_SUBSCRIPTIONS, process.env.WBC_WECHAT_MESSAGE_STATE);
 if (Object.keys(configuration.templates).length && !wechat) throw Error('WeChat subscriptions require production WeChat login.');
 const subscriptions = wechat && appSecret ? { ...configuration, client: wechatMessageClient(wechat.appId, appSecret) } : undefined;
-const app = createApp(openDatabase(path), undefined, { demo, wechat, subscriptions, webAdminPassword: process.env.WBC_WEB_ADMIN_PASSWORD });
+const noticeKey = process.env.WBC_NOTICE_API_KEY?.trim();
+const trainingNotice = noticeKey ? trainingNoticeClient(noticeKey, process.env.WBC_NOTICE_REASONING) : undefined;
+const app = createApp(openDatabase(path), undefined, { demo, wechat, subscriptions, trainingNotice, webAdminPassword: process.env.WBC_WEB_ADMIN_PASSWORD });
 console.log(await app.listen({ host: '127.0.0.1', port: Number(process.env.WBC_PORT ?? 3000) }));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {

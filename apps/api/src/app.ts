@@ -20,13 +20,16 @@ import { roleSessions } from './role-session.ts';
 import { staffSchedule } from './staff-schedule.ts';
 import { registerStaffRoutes } from './staff.ts';
 import { venueDate } from './time.ts';
+import { registerNoticeImages } from './notice-images.ts';
 import { registerWebAdmin, webAdminUrl } from './web-admin.ts';
+import { registerTrainingNotice, type TrainingNoticeClient } from './training-notice.ts';
 import { registerCourseShares } from './course-share.ts';
 import { wechatAuth } from './wechat-auth.ts';
 import type { WechatLoginConfig } from './wechat-login.ts';
 
 export function createApp(db: DatabaseSync, clock = () => new Date(),
-  { demo = true, wechat, webAdminPassword, subscriptions }: { demo?: boolean; wechat?: WechatLoginConfig; webAdminPassword?: string;
+  { demo = true, wechat, webAdminPassword, subscriptions, trainingNotice }: { demo?: boolean; wechat?: WechatLoginConfig; webAdminPassword?: string;
+    trainingNotice?: TrainingNoticeClient;
     subscriptions?: { templates: Templates; state: MessageState; client?: MessageClient } } = {}
 ) {
   const app = Fastify({
@@ -202,6 +205,8 @@ export function createApp(db: DatabaseSync, clock = () => new Date(),
     return reply.code(204).send();
   });
   const authorizeWeb = registerWebAdmin(app, clock, demo, webAdminPassword);
+  registerTrainingNotice(app, db, clock, authorizeWeb, trainingNotice);
+  registerNoticeImages(app, db, clock, authorizeWeb);
   registerStaffRoutes(app, db, clock, service, scheduling, demo, auth && (header => auth.authorize(header, 'ADMIN')), authorizeWeb, wechat?.appId);
   registerCoachRoutes(app, db, clock, demo, auth && (header => auth.authorize(header, 'COACH')));
   return app;
