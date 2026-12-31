@@ -12,6 +12,10 @@ test('Web 管理端静态资源可访问，生产数据需要独立管理员凭�
     '/app.js', '/conversion.js', '/coaches.js', '/admin-booking.js']) {
     assert.equal((await app.inject(base + path)).statusCode, 200);
   }
+  const channels = await app.inject(base + '/club-channels.jpg');
+  assert.equal(channels.statusCode, 200);
+  assert.equal(channels.headers['content-type'], 'image/jpeg');
+  assert.match(String(channels.headers['cache-control']), /max-age=86400/);
   assert.equal((await app.inject(base + '/private-hours.js')).statusCode,404);
   assert.equal((await app.inject(base + '/api/overview')).statusCode, 401);
   const login = (password: string) => app.inject({ url: base + '/api/session', method: 'POST', payload: { password } });

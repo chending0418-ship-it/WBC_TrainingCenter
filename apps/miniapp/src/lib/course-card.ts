@@ -31,7 +31,7 @@ function fit(ctx: WechatMiniprogram.CanvasRenderingContext.CanvasRenderingContex
 }
 
 export async function renderCover(canvas: WechatMiniprogram.Canvas, card: CourseCard, codePath?: string) {
-  const { course, currentWeek } = card;
+  const { course } = card;
   const labels = lessonLabels(course);
   canvas.width = 1000;
   canvas.height = codePath ? 1200 : 800;
@@ -51,21 +51,19 @@ export async function renderCover(canvas: WechatMiniprogram.Canvas, card: Course
   ctx.fillStyle = bottom;
   ctx.fillRect(0, 528, 1000, 272);
   ctx.fillStyle = '#fff';
-  ctx.font = currentWeek ? 'bold 72px sans-serif' : 'bold 120px sans-serif';
-  ctx.fillText(currentWeek ? labels.day : '新课通知', 60, currentWeek ? 130 : 177);
-  if (currentWeek) {
-    ctx.font = 'bold 118px sans-serif';
-    ctx.fillText(labels.when, 56, 274, 890);
-  }
+  ctx.font = 'bold 72px sans-serif';
+  ctx.fillText(labels.day, 60, 130);
+  ctx.font = 'bold 118px sans-serif';
+  ctx.fillText(labels.when, 56, 274, 890);
   ctx.font = 'bold 63px sans-serif';
-  const location = currentWeek ? labels.coach + ' · ' + course.venue : '登录后查看班次';
-  if (codePath && currentWeek && ctx.measureText(location).width > 880) {
+  const location = labels.coach + ' · ' + course.venue;
+  if (ctx.measureText(location).width > 880) {
     ctx.font = 'bold 48px sans-serif';
     ctx.fillText(fit(ctx, labels.coach, 880), 60, 670);
     ctx.fillText(fit(ctx, course.venue, 880), 60, 740);
   } else ctx.fillText(fit(ctx, location, 880), 60, 735);
   ctx.font = 'bold 60px sans-serif';
-  const y = currentWeek ? 330 : 240;
+  const y = 330;
   const x = 60, w = ctx.measureText(labels.seats).width + 48, h = 98, radius = 15;
   ctx.fillStyle = '#fff5e6';
   ctx.beginPath();
@@ -93,12 +91,12 @@ export async function renderCover(canvas: WechatMiniprogram.Canvas, card: Course
     ctx.fillText('WBC 训练助手', 134, 903);
     ctx.fillStyle = '#272327';
     ctx.font = 'bold 56px sans-serif';
-    const title = currentWeek ? course.title : '新课开放预约';
+    const title = course.title;
     if (ctx.measureText(title).width > 560) ctx.font = 'bold 44px sans-serif';
     ctx.fillText(fit(ctx, title, 560), 56, 1006);
     ctx.font = '38px sans-serif';
     ctx.fillStyle = '#66595c';
-    ctx.fillText(currentWeek ? labels.kind : '审核通过的家长可查看', 56, 1067);
+    ctx.fillText(labels.kind, 56, 1067);
     ctx.fillStyle = '#761f32';
     ctx.fillText('长按识码查看最新余位', 56, 1144);
     ctx.drawImage(code, 640, 842, 316, 316);

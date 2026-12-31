@@ -3,22 +3,23 @@ import { storedLayer, trackLayer } from './notice-storage.js';
 
 // Club edition. Positions use the approved 1080-wide layout; the download is 2×.
 // The header includes the club photograph and wordmark, but no schedule data.
-const ink = '#211c1b', wine = '#7b2130', cream = '#fffaee';
+const ink = '#211c1b', wine = '#7b2130', cream = '#fffaee', paperBand = '#f4eee5';
 const sans = '"PingFang SC","Microsoft YaHei",sans-serif';
 const serif = '"Songti SC",SimSun,serif';
 const digits = '"DIN Alternate","Arial Narrow",Arial,sans-serif';
-let header;
+const images = new Map();
 
-function loadHeader() {
-  if (!header) {
+function loadImage(file) {
+  if (!images.has(file)) {
     const image = new Image();
-    image.src = new URL('./club-header.webp', import.meta.url).href;
-    header = image.decode().then(() => image).catch(() => {
-      header = null;
-      throw new Error('通知图片加载失败，请重新打开。');
-    });
+    image.src = new URL(file, import.meta.url).href;
+    images.set(file, image.decode().then(() => image).catch(() => {
+      images.delete(file);
+      const name = file === 'club-channels.jpg' ? '视频号二维码' : '通知图片';
+      throw new Error(name + '加载失败，请重新打开。');
+    }));
   }
-  return header;
+  return images.get(file);
 }
 
 // Keep the break opportunities until after balancing. Re-slicing the final two
@@ -148,9 +149,12 @@ function drawDate(ctx, date) {
   ctx.restore();
 }
 
-export function paintLayer(canvas, lessons) {
+export function paintLayer(canvas, lessons, channels) {
   const ctx = canvas.getContext('2d');
-  const { sections, venues, coaches, band, height } = layout(ctx, lessons);
+  const { sections, venues, coaches, band, height: bodyHeight } = layout(ctx, lessons);
+  // Reuse part of the existing bottom margin, leaving 84 px after the last baseline.
+  const footerTop = bodyHeight - 40;
+  const height = channels ? footerTop + 252 : bodyHeight;
   canvas.width = 2160;
   canvas.height = height * 2;
   ctx.scale(2, 2);
@@ -165,7 +169,7 @@ export function paintLayer(canvas, lessons) {
   }
   drawTitle(ctx, lessons);
   if (lessons[0].date) drawDate(ctx, lessons[0].date);
-  box(0, 367, 1080, band, '#f4eee5');
+  box(0, 367, 1080, band, paperBand);
   box(0, 367 + band, 1080, height - 367 - band, '#fffdf9');
   box(605, 406, 1.4, band - 77, '#cdbcaa');
   ctx.letterSpacing = '3px';
@@ -186,10 +190,36 @@ export function paintLayer(canvas, lessons) {
       body.forEach((line, j) => text(line, 401, y + 39.5 * j, '300 27.6px ' + sans, '#302d2b', 600));
     });
   }
+  if (channels) {
+    box(0, footerTop, 1080, 252, paperBand);
+    text('威名豹俱乐部', 78, footerTop + 112, '900 38px ' + serif, wine, 660);
+    text('长按识别二维码，关注视频号', 80, footerTop + 166, '400 28px ' + sans, '#695d53', 660);
+    // Blend only the light background into the paper. Keep the original code,
+    // quiet zone and orange Channels mark together in a square from the 722 × 960 source.
+    ctx.save();
+    ctx.globalCompositeOperation = 'darken';
+    ctx.drawImage(channels, 92, 243, 544, 544, 800, footerTop + 19, 214, 214);
+    ctx.restore();
+  }
+}
+
+function addHeader(canvas, cover) {
+  const context = canvas.getContext('2d');
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.globalCompositeOperation = 'destination-over';
+  context.drawImage(cover, 0, 0);
+  context.restore();
+}
+
+export async function drawManualNotice(canvas, lessons) {
+  const [cover, channels] = await Promise.all([loadImage('club-header.webp'), loadImage('club-channels.jpg')]);
+  paintLayer(canvas, lessons, channels);
+  addHeader(canvas, cover);
 }
 
 export async function drawTrainingNotice(canvas, lessons, ctx) {
-  const [cover, layer] = await Promise.all([loadHeader(), storedLayer(ctx, lessons)]);
+  const [cover, layer] = await Promise.all([loadImage('club-header.webp'), storedLayer(ctx, lessons)]);
   if (layer) {
     const image = await createImageBitmap(layer);
     canvas.width = image.width;
@@ -204,10 +234,5 @@ export async function drawTrainingNotice(canvas, lessons, ctx) {
       return surface;
     });
   }
-  const context = canvas.getContext('2d');
-  context.save();
-  context.setTransform(1, 0, 0, 1, 0, 0);
-  context.globalCompositeOperation = 'destination-over';
-  context.drawImage(cover, 0, 0);
-  context.restore();
+  addHeader(canvas, cover);
 }

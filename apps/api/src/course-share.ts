@@ -119,10 +119,11 @@ export function registerCourseShares(app: FastifyInstance, db: DatabaseSync, clo
     const member = !!family?.players;
     const row = service.sharedCourse(id);
     if (!row) return { state: 'CLOSED', member };
-    if (!member && !row.currentWeek) return { state: 'RESTRICTED', member };
     const { course, trainingPlan, points } = row;
     const state = course.startsAt <= clock().toISOString() ? 'STARTED' :
       member && family?.players === family?.held ? 'BOOKED' : course.bookedCount >= course.capacity ? 'FULL' : 'OPEN';
+    // A share opens one upcoming class without granting access to past weeks.
+    if (state === 'STARTED' && !member && !row.currentWeek) return { state, member };
     return { state, member, currentWeek: row.currentWeek, changed: card.revision !== row.revision,
       course: member ? { ...course, trainingPlan, points } : course };
   });

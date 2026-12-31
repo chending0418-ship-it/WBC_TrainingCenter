@@ -56,7 +56,7 @@ async function fixture(t: TestContext, offline = false) {
   const open = (card: { key: string }, token = '', status = 200) => post('/api/course-share/open', { key: card.key }, token, status);
   const code = (key: string, version = 'trial', token = admin, status = 200) =>
     post('/api/admin/course-share/code', { key, version }, token, status);
-  return { db, post, admin, parent, create, share, open, login, senders, code, codes,
+  return { app, db, post, admin, parent, create, share, open, login, senders, code, codes,
     advance: (hours: number) => { now = new Date(now.getTime() + hours * 3600000); } };
 }
 
@@ -147,7 +147,7 @@ test('带码图片与卡片指向同一节课，按版本取码，拒绝跨管�
   assert.equal(codes.length, 3);
 });
 
-test('收卡按当前关联权限只读一节，访客不建账户，跨周隐藏安排', async t => {
+test('收卡按当前关联权限只读一节，访客不建账户', async t => {
   const { db, open, create, share, parent, login } = await fixture(t);
   const card = await share((await create()).created[0].id);
   const guest = await open(card);
@@ -157,11 +157,39 @@ test('收卡按当前关联权限只读一节，访客不建账户，跨周隐�
   assert.equal(db.prepare("SELECT 1 FROM wechat_accounts WHERE open_id='visitor'").get(), undefined);
   assert.equal((await open(card, parent)).course.trainingPlan, plan.trainingPlan);
   assert.equal((await open(card, await login('visitor', 'PARENT'))).member, false);
-  const later = await share('2031-01-06-stability');
-  assert.equal(later.currentWeek, false);
-  assert.deepEqual(await open(later), { state: 'RESTRICTED', member: false });
-  assert.equal((await open(later, await login('admin','PARENT'))).state, 'RESTRICTED');
-  assert.equal((await open(later, parent)).course.id, '2031-01-06-stability');
+});
+
+test('下周和第 30 天的卡片、扫码均可查看单节安排，游客课表仍限本周，费用和训练计划仅成员可见', async t => {
+  const { app, db, open, share, code, codes, parent, login } = await fixture(t);
+  const visitor = await login('visitor', 'PARENT');
+  for (const id of ['2031-01-06-stability', '2031-01-29-strength']) {
+    db.prepare('UPDATE class_sessions SET training_plan=? WHERE id=?').run(plan.trainingPlan, id);
+    const card = await share(id);
+    assert.equal(card.currentWeek, false);
+    const poster = await code(card.key);
+    assert.deepEqual(poster.course, card.course);
+    assert.equal(codes.at(-1)?.scene, card.key);
+    for (const token of ['', visitor]) {
+      const result = await open(card, token);
+      assert.equal(result.state, 'OPEN');
+      assert.equal(result.member, false);
+      assert.deepEqual(result.course, card.course);
+      assert.ok(!('trainingPlan' in result.course || 'points' in result.course || 'attendees' in result.course));
+      assert.ok(result.course.title && result.course.startsAt && result.course.endsAt && result.course.coachName && result.course.venue);
+      assert.equal(result.course.capacity - result.course.bookedCount, card.course.capacity);
+    }
+    const member = await open(card, parent);
+    assert.equal(member.course.trainingPlan, plan.trainingPlan);
+    assert.equal(member.course.points, 60);
+    db.prepare('UPDATE class_sessions SET venue=? WHERE id=?').run('新训练场地', id);
+    const updated = await open(card);
+    assert.equal(updated.changed, true);
+    assert.equal(updated.course.venue, '新训练场地');
+  }
+  const schedule = (await app.inject('/api/public/schedule')).json();
+  assert.equal(schedule.lastDate, '2031-01-05');
+  assert.ok(schedule.courses.length > 0);
+  assert.ok(schedule.courses.every((course: { startsAt: string }) => course.startsAt < '2031-01-05T16:00:00.000Z'));
 });
 
 test('余位按实时预约变化，保留原预核和申请，满员或停开后旧卡不可再约', async t => {
@@ -197,6 +225,13 @@ test('删除和已开课班次不允许新发，旧卡显示最新状态', async
   db.prepare("UPDATE class_sessions SET deleted_at=starts_at WHERE id=?").run(id);
   assert.equal((await open(card)).state, 'CLOSED');
   await share(id, undefined, 409);
+});
+
+test('已过周的旧卡向游客只显示已开课状态', async t => {
+  const { share, open, advance } = await fixture(t);
+  const card = await share('2030-12-31-strength');
+  advance(7 * 24);
+  assert.deepEqual(await open(card), { state: 'STARTED', member: false });
 });
 
 test('微信活动及取码失败时普通卡片仍可转发，保留排课', async t => {

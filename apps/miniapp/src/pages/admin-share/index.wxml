@@ -9,7 +9,6 @@
     </view>
   </block>
   <block wx:elif="{{imageUrl}}">
-    <view wx:if="{{notice}}" class="muted">{{notice}}</view>
     <view wx:if="{{showingPoster}}" class="preview">
       <image class="poster" src="{{poster}}" mode="widthFix" show-menu-by-longpress/>
     </view>

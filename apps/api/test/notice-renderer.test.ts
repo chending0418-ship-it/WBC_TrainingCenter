@@ -4,8 +4,9 @@ import { test } from 'node:test';
 const { paintLayer } = await import(new URL('../../web-admin/notice-renderer.js', import.meta.url).href);
 
 // Record the actual line breaks passed to Canvas with deterministic glyph widths.
-function render(title: string, coachName: string, details: string[] = []) {
+function render(title: string, coachName: string, details: string[] = [], channels?: object) {
   const drawn: { value: string; x: number; y: number }[] = [];
+  const images: { source: object; x: number; y: number; width: number; height: number }[] = [];
   const ctx = {
     font: '', letterSpacing: '0px',
     measureText(text: string) {
@@ -15,16 +16,36 @@ function render(title: string, coachName: string, details: string[] = []) {
       return { width };
     },
     fillText(value: string, x: number, y: number) { drawn.push({ value, x, y }); },
+    drawImage(source: object, ...args: number[]) {
+      const [x, y, width, height] = args.slice(-4);
+      images.push({ source, x, y, width, height });
+    },
     fillRect() {}, save() {}, scale() {}, restore() {}, translate() {}
   };
-  const canvas = { getContext: () => ctx };
+  const canvas = { getContext: () => ctx, width: 0, height: 0 };
   paintLayer(canvas, [{
     date: '2026-12-31', startsAt: '2026-12-31T10:00:00Z', endsAt: '2026-12-31T11:30:00Z',
     title, venue: '训练场地', coachName, items: [{ title, details }]
-  }]);
+  }], channels);
   const at = (x: number) => drawn.filter(t => t.x === x && t.y > 90).map(t => t.value);
-  return { title: at(76), coaches: at(681), headings: at(138), body: at(401) };
+  return { title: at(76), coaches: at(681), headings: at(138), body: at(401), drawn, images, canvas };
 }
+
+test('仅独立训练通知另留视频号页脚，正文不移动，原码等比放在末行下方右侧', () => {
+  const channels = {};
+  const details = ['收齐训练器材。', '复盘跑垒判断和守备配合，记录下一次合练需要调整的细节。'];
+  const regular = render('合练', '林教练', details);
+  const manual = render('合练', '林教练', details, channels);
+  assert.equal(regular.images.length, 0);
+  assert.deepEqual(manual.drawn.slice(0, regular.drawn.length), regular.drawn);
+  assert.equal(manual.images.length, 1);
+  const code = manual.images[0];
+  assert.equal(code.source, channels);
+  assert.equal(code.width, code.height);
+  assert.ok(code.x > manual.canvas.width / 4 && code.x + code.width < manual.canvas.width / 2);
+  assert.ok(code.y > regular.drawn.at(-1)!.y + 50 && code.y + code.height < manual.canvas.height / 2);
+  assert.ok(manual.drawn.some(row => row.value.includes('视频号') && row.x < code.x));
+});
 
 test('课程名称与无说明的训练项目完整显示英文单词', () => {
   const text = 'minibaseball 赛前合训';
