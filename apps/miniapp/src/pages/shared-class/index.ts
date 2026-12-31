@@ -19,7 +19,7 @@ Page({
     const result = this.data.result;
     // A page snapshot could reveal a member's training plan or booking status.
     const labels = this.data.labels;
-    const title = result?.currentWeek && result.course && labels
+    const title = result?.course && labels
       ? result.course.title + ' · ' + labels.day + ' ' + labels.when : 'WBC 新课通知';
     return { title, path: coursePath(this.key), imageUrl: '/pages/entry/images/baseball.jpg' };
   },

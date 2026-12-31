@@ -32,7 +32,7 @@
     <text wx:else class="page-title">新课通知</text>
     <button size="mini" wx:if="{{result.state === 'FULL'}}" class="button" disabled>已满员</button>
     <block wx:elif="{{!role}}">
-      <view class="message">登录后，已通过审核的家长可查看详情并为队员预约。</view>
+      <view class="message">已通过审核的家长登录后可查看课时费用、训练计划并为队员预约。</view>
       <button size="mini" class="button" loading="{{busy}}" disabled="{{busy}}" bindtap="login">成员登录</button>
     </block>
     <block wx:elif="{{role === 'PARENT'}}">

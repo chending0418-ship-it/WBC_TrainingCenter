@@ -7,7 +7,7 @@ import { staffApi } from '../../lib/staff';
 import { RequestError } from '../../lib/request';
 
 Page({
-  data: { title: '', imageUrl: '', notice: '', error: '', poster: '', showingPoster: false, drawing: false, imageError: '',
+  data: { title: '', imageUrl: '', error: '', poster: '', showingPoster: false, drawing: false, imageError: '',
     saving: false, album: null as AlbumFeedback | null },
   id: '', key: '', ready: false, sequence: 0, expires: 0,
   timer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -25,7 +25,7 @@ Page({
     this.sequence++;
     clearTimeout(this.timer);
     this.key = '';
-    this.setData({ imageUrl: '', error: '', notice: '', poster: '', showingPoster: false, drawing: false, imageError: '', saving: false, album: null });
+    this.setData({ imageUrl: '', error: '', poster: '', showingPoster: false, drawing: false, imageError: '', saving: false, album: null });
   },
   canvas() {
     return new Promise<WechatMiniprogram.Canvas>((resolve, reject) =>
@@ -43,9 +43,7 @@ Page({
       if (!active()) return;
       const labels = lessonLabels(card.course);
       this.key = card.key;
-      this.setData({ imageUrl, title: card.currentWeek ? card.course.title + ' · ' + labels.kind : 'WBC 新课通知',
-        notice: card.currentWeek ? '' : labels.day + ' ' + labels.when + ' · ' + card.course.title +
-          '。非本周课程仅发送通知，家长登录并通过审核后可查看详情。' });
+      this.setData({ imageUrl, title: card.course.title + ' · ' + labels.kind });
       this.expires = Math.min(Date.now() + 120000, Date.parse(card.course.startsAt));
       this.timer = setTimeout(() => {
         this.clear();

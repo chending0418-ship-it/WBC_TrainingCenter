@@ -1,5 +1,5 @@
 import { confirmAction, field, html, mondayOfWeek } from './ui.js';
-import { drawTrainingNotice } from './notice-renderer.js';
+import { drawManualNotice } from './notice-renderer.js';
 import { png } from './notice-storage.js';
 import { bindItems, itemFields, thumbnail, downloadImage } from './training-notice.js';
 import { bindNoticeCoaches } from './notice-coaches.js';
@@ -203,7 +203,7 @@ export function openManualNotice(ctx, root, record, choices, onSaved) {
       if (!current()) return;
       try {
         const next = document.createElement('canvas');
-        await drawTrainingNotice(next, lessons);
+        await drawManualNotice(next, lessons);
         if (!current() || version !== generation) return;
         canvas = next;
         display();
